@@ -27,7 +27,10 @@
 ## 2차 프로젝트 문서
 
 2차 프로젝트(AWS EKS + Self-managed GitLab) Wiki를 그대로 옮긴 문서입니다. 3차 문서를 작성할 때 참고 자료로 사용합니다.
+
 원본: [2차 Wiki](https://github.com/Team-likelion-2nd-Project/likelion-devops-7th-team02/wiki)
+
+이관 과정(옮긴 것, 뺀 것, 후속 과제)은 [2차 → 3차 이관 기록](https://github.com/Team-likelion-3rd-Project/likelion-devops-7th-3rd-team02/blob/develop/docs/migration/2nd-to-3rd.md)에 정리되어 있습니다.
 
 | 분류 | 문서 |
 |------|------|
