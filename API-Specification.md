@@ -949,7 +949,7 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 |-----------|------|------|
 | 400 | CANNOT_REMOVE_OWNER | OWNER 자신을 팀원에서 제거 |
 | 400 | INVALID_INCIDENT_ASSIGNEE | 장애 담당자가 팀원이 아님 |
-| 401 | INVALID_TOKEN | 토큰 없음·만료·위조 (현재 본문 없는 403을 대체) |
+| 401 | UNAUTHORIZED | 토큰 없음·만료·위조 (본문 없는 403을 대체, 기존 코드 사용 — M2 PR `feature/m2-backend-container`) |
 | 401 | INVALID_REFRESH_TOKEN | Refresh Token 만료·폐기 |
 | 401 | INVALID_WEBHOOK_SIGNATURE | GitHub Webhook 서명 불일치 |
 | 404 | PROJECT_NOT_FOUND | 프로젝트 없음 (현재 `NOT_FOUND`를 세분화) |
@@ -969,7 +969,7 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 
 | # | 내용 | 영향 | 제안 | 시점 |
 |---|------|------|------|------|
-| 1 | 인증 실패가 본문 없는 403으로 응답됨 | Frontend가 "권한 없음"과 "로그인 만료"를 구분하지 못함 | `AuthenticationEntryPoint`를 등록해 401 + `INVALID_TOKEN` JSON 반환. Frontend의 `/users/me` 403 처리도 함께 수정 | M2 |
+| 1 | 인증 실패가 본문 없는 403으로 응답됨 | Frontend가 "권한 없음"과 "로그인 만료"를 구분하지 못함 | `AuthenticationEntryPoint`를 등록해 401 + `UNAUTHORIZED` JSON 반환. Frontend의 `/users/me` 403 처리도 함께 수정 | M2 |
 | 2 | 잘못된 JSON, 잘못된 enum 값, 잘못된 path 타입이 500으로 응답됨 | 사용자 실수가 서버 오류로 기록됨 | `HttpMessageNotReadableException`, `MethodArgumentTypeMismatchException`을 400 `INVALID_REQUEST`로 처리 | M2 |
 | 3 | 팀원이 아닌 담당자 지정 시 생성(6.1)은 `FORBIDDEN`, 변경(6.5)은 `INVALID_TASK_ASSIGNEE` | 같은 상황에 다른 코드 | 둘 다 400 `INVALID_TASK_ASSIGNEE`로 통일 | 3차 P0 |
 | 4 | 존재하지 않는 프로젝트를 조회할 때 API마다 403/404가 다름 | Frontend 오류 처리 분기 | 팀원 여부 확인 전 프로젝트 존재 확인 → 404 `PROJECT_NOT_FOUND` | 3차 P0 |

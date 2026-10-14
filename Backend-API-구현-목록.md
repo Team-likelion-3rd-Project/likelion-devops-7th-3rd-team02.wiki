@@ -685,7 +685,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 
 | # | 내용 | 이유 |
 |---|------|------|
-| 1 | 인증 실패를 `401` + JSON(`INVALID_TOKEN`)으로 응답 | 지금은 본문 없는 403이라 Frontend가 `/users/me`에서만 만료를 판단함 |
+| 1 | 인증 실패를 `401` + JSON(`UNAUTHORIZED`)으로 응답 | 지금은 본문 없는 403이라 Frontend가 `/users/me`에서만 만료를 판단함 |
 | 2 | 잘못된 JSON, 잘못된 enum·path 값을 `400`으로 응답 | 지금은 500 |
 | 3 | 오류 코드 정리: 담당자 오류 통일(`INVALID_TASK_ASSIGNEE`), 프로젝트 없음 `PROJECT_NOT_FOUND`, 회원가입 `name` 길이 검증 | [API Specification](API-Specification) 10.1 |
 | 4 | 외부 연동 계층: `GithubClient`, `GitlabClient`, `KubernetesClient`, `PrometheusClient`를 분리하고 타임아웃(3초)·캐시·오류 변환(502/504)을 공통 처리 | 외부 장애가 다른 화면으로 번지지 않게 |
@@ -859,7 +859,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 ### C. 보안·권한
 | # | 항목 | 내용 | 시점 |
 |---|------|------|------|
-| C-1 | 인증 응답 | `AuthenticationEntryPoint`로 401 JSON, `AccessDeniedHandler`로 403 JSON (9장 #1) | M2 |
+| C-1 | 인증 응답 | `AuthenticationEntryPoint`로 401 JSON(`UNAUTHORIZED`), `AccessDeniedHandler`로 403 JSON (9장 #1) | M2 — PR 진행 중 |
 | C-2 | CORS·정상 종료 | 프론트 주소 기준 CORS, `server.shutdown: graceful` + `spring.lifecycle.timeout-per-shutdown-phase: 20s` | M2 |
 | C-3 | Webhook 경로 보호 | `/api/webhooks/**`는 JWT 대신 서명·공유 토큰으로 인증. Alertmanager·배포 Webhook은 Ingress에서 외부 노출 차단 | M4 |
 | C-4 | Kubernetes 권한 | Backend용 ServiceAccount `backend` + Role(`pods`, `deployments`, `replicasets`, `horizontalpodautoscalers`의 `get`, `list`) + RoleBinding. 기존 `k8s/rbac/`의 GitLab 배포용 Role과 분리 | M4 |
