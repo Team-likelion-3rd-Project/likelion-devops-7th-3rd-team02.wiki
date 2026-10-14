@@ -513,25 +513,70 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 ### I6. 장애 해결 처리 — P2
 `PATCH /api/projects/{projectId}/incidents/{incidentId}/resolve` — 요청 body 없음, 응답은 장애 객체
 
-- 시안에는 버튼이 없지만, 알림이 꺼지지 않거나 사람이 원인을 처리한 뒤 목록에서 내리려면 필요합니다(Frontend에 "해결" 버튼 추가 요청, [7장](#7-frontend-변경-요청)).
+- 용도: 자동 해결(아래)보다 **먼저 사람이 직접 닫는 경우**. `OPEN`, `ACKNOWLEDGED` 모두 해결할 수 있습니다.
+- **`firing=true`(아직 알림이 울리는 중)여도 해결할 수 있습니다.** 다만 같은 알림이 계속 울리면 Alertmanager가 반복 전송(`repeat_interval`)할 때 **새 장애로 다시 열립니다**. Frontend는 `firing=true`일 때 "알림이 아직 울리는 중이에요. 해결해도 계속 울리면 다시 열립니다."처럼 확인 문구를 보여 줍니다.
 - 이미 `RESOLVED`면 409 `INVALID_INCIDENT_STATUS`
+- 버튼 표시(Frontend 확정 2026-10-14): `status`가 `RESOLVED`가 아닌 장애에 표시
+
+**자동 해결 규칙 (확정 2026-10-14)**
+
+| 상황 | 결과 |
+|------|------|
+| 알림이 풀림(`firing=false`) + `ACKNOWLEDGED` | 30분 동안 다시 울리지 않으면 자동 `RESOLVED` |
+| 알림이 풀림(`firing=false`) + `OPEN` (아무도 확인 안 함) | **자동으로 닫지 않음**. 누군가 확인(I2)하면 그때부터 위 규칙 적용 |
+| 해결 후 같은 알림이 다시 울림 | 새 장애(`OPEN`)로 생성 |
+
+→ 해결 버튼은 "꼭 눌러야 하는 버튼"이 아니라 **빨리 닫고 싶을 때 쓰는 보조 버튼**입니다. 사람이 반드시 해야 하는 일은 "확인"입니다.
 
 ### X1~X3. 소셜 로그인 (GitHub, Google) — P2
-시안 로그인 화면의 "GitHub로 계속하기", "Google로 계속하기" 버튼입니다. Spring Security OAuth2 Client를 사용합니다.
+시안 로그인 화면의 "GitHub로 계속하기", "Google로 계속하기" 버튼입니다. Spring Security OAuth2 Client를 사용합니다. 아래 규칙은 Frontend(@ssac-JW) 질문에 대한 답으로 **2026-10-14 확정**했습니다.
+
+**흐름**
 
 | 단계 | 흐름 |
 |------|------|
-| 1 | Frontend 버튼 → 브라우저를 `/oauth2/authorization/github` 또는 `/google`로 이동 |
+| 1 | Frontend 버튼 → 브라우저를 `/oauth2/authorization/github` 또는 `/google`로 이동 (페이지 이동, axios 호출 아님) |
 | 2 | 사용자가 GitHub·Google에서 동의 → `/login/oauth2/code/{provider}`로 돌아옴 (Spring Security가 처리) |
-| 3 | Backend가 이메일로 사용자를 찾거나 새로 만들고, **1회용 코드**(유효 1분)를 붙여 Frontend `/oauth/callback?code=...`로 리다이렉트 |
+| 3-성공 | Backend가 사용자를 찾거나 만들고, **1회용 code**를 붙여 `{FRONTEND_BASE_URL}/oauth/callback?code=...`로 리다이렉트 |
+| 3-실패 | `{FRONTEND_BASE_URL}/oauth/callback?error={오류 코드}`로 리다이렉트 (아래 표) |
 | 4 | Frontend가 X3 `POST /api/auth/oauth/token` `{ "code": "..." }` → 기존 로그인과 같은 `{ accessToken, tokenType }` 응답 |
 
-- Access Token을 URL에 직접 붙이지 않기 위해 1회용 코드를 거칩니다(브라우저 기록·로그에 토큰이 남지 않도록).
-- 같은 이메일로 이미 가입한 사용자면 그 계정에 소셜 계정을 연결합니다. GitHub에서 이메일을 비공개로 한 경우 기본 이메일(`GET /user/emails`)을 사용합니다.
-- GitHub 로그인 시 `githubLogin`을 저장해 두면, 커밋·PR 작성자와 DevFlow 팀원 연결(후속)에 그대로 쓸 수 있습니다.
-- `/oauth2/**`, `/login/oauth2/**`는 Ingress에서 Backend로 전달되도록 경로를 추가해야 합니다(현재 `/api`만 전달).
+**콜백 실패 형식** — `?error=` 값은 아래 4개뿐이며, Frontend가 코드별 안내 문구를 보여 주고 로그인 화면으로 보냅니다(사용자 문구는 URL에 넣지 않음).
+
+| error | 상황 | 안내 문구 예시 |
+|-------|------|----------------|
+| `access_denied` | 사용자가 GitHub·Google 화면에서 취소 | 로그인을 취소했어요. |
+| `email_not_available` | 확인된 이메일을 가져올 수 없음 (GitHub 이메일 비공개 + 인증된 이메일 없음, Google 이메일 미인증) | GitHub 계정에 인증된 이메일이 없어요. 이메일로 로그인해 주세요. |
+| `account_conflict` | 같은 이메일 계정에 **다른** GitHub·Google 계정이 이미 연결됨 | 이 이메일은 다른 소셜 계정에 연결되어 있어요. |
+| `oauth_failed` | 그 밖의 오류 (제공자 장애, 상태값 불일치 등) | 로그인에 실패했어요. 다시 시도해 주세요. |
+
+**같은 이메일 계정이 있을 때** — **자동으로 연결하고 그대로 로그인**합니다(오류 아님). 단, 제공자가 **인증된 이메일**이라고 확인해 준 경우에만 연결합니다(Google `email_verified`, GitHub `GET /user/emails`의 `verified`). 인증되지 않은 이메일은 `email_not_available`로 처리해 남의 계정에 연결되는 것을 막습니다.
+
+**1회용 code**
+
+| 항목 | 규칙 |
+|------|------|
+| 유효 시간 | **60초**, **1회만 사용** (교환 성공 즉시 폐기) |
+| 저장 위치 | DB `oauth_login_codes` ([ERD](ERD) 4.6). Backend Pod가 여러 개(HPA)여도 어느 Pod에서든 교환되도록 메모리가 아닌 DB에 저장 |
+| 만료·재사용 | X3가 400 `INVALID_OAUTH_CODE` + `message: "로그인 시간이 지났어요. 다시 로그인해 주세요."` |
+| Frontend 권장 | 콜백 화면 진입 즉시 X3 호출, 호출 전에 `history.replaceState`로 URL에서 `code`를 지움 → 새로고침·뒤로 가기로 다시 들어오면 code가 없으므로 바로 로그인 화면으로 |
+
+**Frontend 주소와 경로 (환경별)**
+
+| 항목 | 내용 |
+|------|------|
+| 돌려보낼 Frontend 주소 | 환경 변수 `FRONTEND_BASE_URL` — 로컬 `http://localhost:3000`, 온프레미스 dev 주소, AWS prod 도메인 |
+| OAuth 콜백 주소(redirect URI) | `{FRONTEND_BASE_URL}/login/oauth2/code/{github\|google}` — **Frontend 주소를 거쳐 Backend로 전달**되게 고정. 로그인 과정이 한 도메인 안에서 끝나 쿠키 문제가 없음 |
+| Vite 개발 서버 프록시 | `/oauth2`, `/login/oauth2` 두 경로를 `localhost:8080`으로 전달 (Frontend 작업) |
+| Ingress·Nginx (dev·prod) | `/oauth2/**`, `/login/oauth2/**`를 Backend로 전달 (인프라 작업, 현재 `/api`만 전달) |
+| GitHub OAuth App | GitHub는 앱 하나에 콜백 주소를 하나만 등록할 수 있어 **환경마다 OAuth App을 따로** 만듦 (로컬·dev·prod). Google은 한 클라이언트에 여러 주소 등록 가능 |
+
+**Backend 구현 메모**
+- Spring 기본값은 OAuth 진행 상태(state)를 서버 세션에 저장하는데, DevFlow는 세션을 쓰지 않으므로(STATELESS) **쿠키 기반 `AuthorizationRequestRepository`**로 바꿉니다. 그래야 Pod가 여러 개여도 동작합니다.
+- 성공·실패 핸들러(`AuthenticationSuccessHandler`, `AuthenticationFailureHandler`)에서 위 리다이렉트를 만듭니다.
+- GitHub 로그인 시 `provider_login`(GitHub 아이디)을 저장해 두면, 커밋·PR 작성자와 DevFlow 팀원 연결(후속)에 그대로 쓸 수 있습니다.
 - 환경 변수: `GITHUB_OAUTH_CLIENT_ID/SECRET`, `GOOGLE_OAUTH_CLIENT_ID/SECRET`, `FRONTEND_BASE_URL` (Secret)
-- 저장: [ERD](ERD) 4.6 `user_identities`, `users.password`는 소셜 전용 사용자를 위해 NULL 허용으로 변경
+- 저장: [ERD](ERD) 4.6 `user_identities`, `oauth_login_codes`. `users.password`는 소셜 전용 사용자를 위해 NULL 허용으로 변경
 
 ### G5. GitHub Webhook — P2 (Backend 전용)
 `POST /api/webhooks/github` — 이슈·PR 상태 자동 반영
@@ -612,6 +657,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | 5 | 소셜 로그인 (X1~X3) | 버튼 없음 (설계서 1.3: 구현 전 미표시) | 버튼과 `/oauth/callback` 화면 추가 | 시안 로그인 화면 |
 | 6 | 장애 해결 (I6) | 버튼 없음 | "해결" 버튼 추가 (선택) | 확인 후 목록에서 내리기 |
 
+**2026-10-14 @ssac-JW 확인: 1~6번 모두 OK.** 5번(소셜 로그인)과 6번(장애 해결)은 위 X1~X3, I6의 확정 규칙대로 구현합니다.
+
 1번 외에는 모두 **필드·화면 추가**라 기존 코드는 그대로 동작합니다. 그 외 경로, 필드명, 상태 값은 모두 Frontend 코드를 그대로 따릅니다.
 
 ---
@@ -621,16 +668,16 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | # | 항목 | 제안 | 결정 |
 |---|------|------|------|
 | 1 | GitHub·GitLab 연결 시 접근 토큰 입력 | 입력받지 않음. 서버 공용 토큰(Secret) 사용 | |
-| 2 | 업무 삭제 MEMBER 권한 | 담당자 본인만 허용 | |
-| 3 | 연동 등록·해제 권한 | OWNER만 | |
-| 4 | 장애 확인·담당자 지정 권한 | 팀원 전체 | |
+| 2 | 업무 삭제 MEMBER 권한 | 담당자 본인만 허용 | ✅ 확정 (10/14, FE) |
+| 3 | 연동 등록·해제 권한 | OWNER만 | ✅ 확정 (10/14, FE) |
+| 4 | 장애 확인·담당자 지정 권한 | 팀원 전체 | ✅ 확정 (10/14, FE) |
 | 5 | 3차 CI/CD 도구 | (팀 결정) — GitHub Actions면 C1·D1 출처만 바뀌고 응답 형식은 동일 | |
 | 6 | 장애 수집 대상 | Alertmanager Webhook (I5) | |
-| 7 | 업무 목록 응답 형식 변경 (7장) | `{ tasks, totalCount, statusCounts }` | |
-| 8 | 소셜 로그인 범위 | GitHub·Google 둘 다 P2. 일정이 부족하면 GitHub만 | |
-| 9 | 장애 자동 해결 규칙 | 확인된 장애는 30분 안정 시 자동 해결, 미확인은 유지 | |
+| 7 | 업무 목록 응답 형식 변경 (7장) | `{ tasks, totalCount, statusCounts }` | ✅ 확정 (10/14, FE) |
+| 8 | 소셜 로그인 범위 | GitHub·Google 둘 다 P2. 일정이 부족하면 GitHub만 | ✅ 확정 — 콜백 규칙은 X1~X3 (10/14) |
+| 9 | 장애 자동 해결 규칙 | 확인된 장애는 30분 안정 시 자동 해결, 미확인은 유지 | ✅ 확정 — I6 표 (10/14) |
 | 10 | 배포 이력 출처 | CI가 D3 Webhook으로 기록 (도구·클러스터와 무관) | |
-| 11 | 클라우드·환경 상태 화면 (12장) | 대시보드에 환경 카드 + 모니터링에 "인프라" 탭 | |
+| 11 | 클라우드·환경 상태 화면 (12장) | 대시보드에 환경 카드 + 모니터링에 "인프라" 탭 | ⏳ FE가 배치·구상 후 회신 |
 
 ---
 
@@ -818,7 +865,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 | C-4 | Kubernetes 권한 | Backend용 ServiceAccount `backend` + Role(`pods`, `deployments`, `replicasets`, `horizontalpodautoscalers`의 `get`, `list`) + RoleBinding. 기존 `k8s/rbac/`의 GitLab 배포용 Role과 분리 | M4 |
 | C-5 | 비밀값 | 2.5·9장 #5 환경 변수 + `DEPLOY_WEBHOOK_TOKEN`, `GITHUB_OAUTH_*`, `GOOGLE_OAUTH_*`, `FRONTEND_BASE_URL`. 모두 Kubernetes Secret, 저장소에는 `*.example`만 | M3~M5 |
 | C-6 | JWT 기본값 제거 | dev·prod 프로필에서 `JWT_SECRET` 기본값 없이 필수 값으로 | M2 |
-| C-7 | 소셜 로그인 | Spring Security OAuth2 Client 설정, 성공 핸들러(1회용 코드 발급), 1회용 코드 저장(메모리 캐시, 1분) | M5 |
+| C-7 | 소셜 로그인 | Spring Security OAuth2 Client, 쿠키 기반 `AuthorizationRequestRepository`(세션 미사용), 성공·실패 핸들러(1회용 code·`?error=` 리다이렉트), 1회용 code DB 저장(60초, 1회), 환경별 OAuth App·`FRONTEND_BASE_URL` | M5 |
 
 ### D. 데이터 (Flyway 마이그레이션)
 | 버전 | 내용 | 관련 API |
@@ -828,7 +875,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 | V3 | `project_integrations`, `external_task_links`, `webhook_deliveries` | G1~G5, L1~L3, T2 |
 | V4 | `incidents` (+ `summary`, `metric_*`, `firing`) | I1~I6 |
 | V5 | `deployments` | D1, D3 |
-| V6 | `user_identities`, `users.password` NULL 허용 | X1~X3 |
+| V6 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | X1~X3 |
 | V7 | `refresh_tokens` (P3) | A4, A5 |
 
 테이블 상세는 [ERD](ERD) 4장을 따릅니다.
@@ -849,5 +896,6 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-14 | FE 확인 반영: 7장 1~6번·권한 정책·업무 목록 형식 확정. 소셜 로그인 콜백 규칙(실패 형식, 같은 이메일 자동 연결, 1회용 code 60초·DB 저장, 환경별 주소) 확정. 장애 해결 버튼·자동 해결 규칙 확정 | @alberione1110 |
 | 2026-10-14 | 화면 시안 6장 대조: 업무 상태별 건수, 배포 커밋 메시지·실행 상태, 장애 상세 수치·안정화 여부, 소셜 로그인, 장애 해결, 배포 기록 Webhook 추가. 클라우드·환경 상태 API 제안(12장)과 API 외 개발 항목(13장) 추가 | @alberione1110 |
 | 2026-10-14 | 최초 작성: Frontend 3차 구현(PR #13) 호출 코드·타입·목 응답을 기준으로 Backend 구현 API 전체 정리 | @alberione1110 |

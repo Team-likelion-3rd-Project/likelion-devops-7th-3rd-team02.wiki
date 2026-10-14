@@ -370,6 +370,17 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 - 소셜 로그인만 쓰는 사용자를 위해 `users.password`를 **NULL 허용**으로 바꿉니다. 비밀번호가 없는 사용자의 이메일 로그인은 `INVALID_CREDENTIALS`로 처리합니다.
 - OAuth 접근 토큰은 로그인에만 쓰고 저장하지 않습니다.
 
+**`oauth_login_codes`** — 소셜 로그인 후 Frontend에 넘기는 1회용 code (60초, 1회 사용). Backend Pod가 여러 개여도 교환되도록 DB에 저장합니다.
+
+| 컬럼 | 타입 | 비고 |
+|------|------|------|
+| code_hash | varchar(64) | PK, code 원문이 아닌 SHA-256 해시 |
+| user_id | bigint | NOT NULL, FK → `users.id` |
+| expires_at | timestamp(6) | NOT NULL, 발급 + 60초 |
+| created_at | timestamp(6) | NOT NULL |
+
+- 교환 성공 시 즉시 삭제, 만료된 행은 스케줄러가 정리
+
 ### 4.7 필요할 때 추가하는 테이블
 
 | 테이블 | 추가 조건 | 우선순위 |
@@ -403,7 +414,7 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 | V3 | `project_integrations`, `external_task_links`, `webhook_deliveries` | GitHub·GitLab 연동 구현 시 |
 | V4 | `incidents` (요약·지표·`firing` 컬럼 포함) | 장애 기능 구현 시 (M4) |
 | V5 | `deployments` | 배포 기록 Webhook 구현 시 (M3~M4) |
-| V6 | `user_identities`, `users.password` NULL 허용 | 소셜 로그인 구현 시 (M5) |
+| V6 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | 소셜 로그인 구현 시 (M5) |
 | V7 | `refresh_tokens` | P3 인증 개선 시 |
 
 - Flyway 도입 후 `local` 프로필도 `ddl-auto: validate`로 바꿔 모든 환경이 같은 방식으로 스키마를 만듭니다.
@@ -416,5 +427,6 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-14 | 소셜 로그인 1회용 code 저장용 `oauth_login_codes` 추가 | 김석현 |
 | 2026-10-14 | 화면 시안 대조 반영: `deployments`, `user_identities` 추가, `incidents`에 요약·지표·`firing` 컬럼 추가, 마이그레이션 V4~V7 갱신 | 김석현 |
 | 2026-10-12 | 3차 최초 작성: 현재 스키마를 `develop`(`858bdad`) 엔티티 기준으로 정리, 3차 추가 테이블 설계안과 마이그레이션 계획 추가. 2차 ERD는 [2차 ERD](2차-ERD)로 이동 | 김석현 |
