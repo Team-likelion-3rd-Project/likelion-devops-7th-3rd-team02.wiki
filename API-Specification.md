@@ -14,6 +14,7 @@
 > - 3차 API는 2차 레포 Issue #147 `[DOCS] 3차 기획 논의`(Backend 추가 개발 범위, Frontend 추가 건의와 Backend 확인 결과)와 3차 Frontend 화면설계서(3차 Issue #5) 6장을 기준으로 정리했습니다.
 > - 3차 API의 경로와 필드는 **설계안**입니다. 구현하면서 바뀌면 이 문서를 먼저 수정합니다.
 > - 2차 Wiki의 [API 명세서](API-명세서)는 2차 초안이며 실제 구현과 다른 부분이 있습니다(12장).
+> - **3차 API의 요청·응답 형식은 [Backend API 구현 목록](Backend-API-구현-목록)이 우선합니다.** (Frontend 3차 구현 PR #13 기준으로 확정, 2026-10-14) 이 문서의 3차 설계안(6.2 추가 필드, 8장)과 다르면 구현 목록을 따릅니다.
 
 ---
 
@@ -632,21 +633,11 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 
 - 상태별 전체 건수는 `status`별 조회의 `totalElements`를 사용합니다(화면설계서 10.2).
 
-#### 3차 🟠: 업무 응답에 GitHub 연결 정보 추가 (설계안)
+#### 3차 🟠: 업무 응답에 GitHub 이슈·PR 정보 추가
 
-작업 카드에 이슈·PR 상태를 표시하기 위해 목록·상세 응답에 `github` 필드를 추가합니다. 연결이 없으면 `null`입니다.
+업무 객체에 `issue`(`number`, `url`)와 `pullRequest`(`number`, `status`, `url`)를 추가합니다. 형식은 [Backend API 구현 목록 T2](Backend-API-구현-목록#t2-t3-업무-응답에-github-이슈pr-추가--p0)를 따릅니다.
 
-```json
-"github": {
-  "issueNumber": 42,
-  "issueUrl": "https://github.com/{owner}/{repo}/issues/42",
-  "pullNumber": 57,
-  "pullState": "MERGED",
-  "pullUrl": "https://github.com/{owner}/{repo}/pull/57"
-}
-```
-
-- `pullState`: `OPEN` / `CLOSED` / `MERGED` / `null`(PR 없음)
+> 검색·필터·페이지 응답은 `{ "tasks": [...], "totalCount": N }` 형식입니다([구현 목록 T1](Backend-API-구현-목록#t1-업무-목록--검색필터정렬페이지--p0)).
 
 ### 6.3 `GET /api/projects/{projectId}/tasks/{taskId}` — 업무 상세 (인증 필요) ✅
 
@@ -752,6 +743,8 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 ---
 
 ## 8. 3차 DevOps 연동 API (설계안)
+
+> ⚠️ 이 장의 경로·필드는 초기 설계안입니다. **실제 구현 형식은 [Backend API 구현 목록](Backend-API-구현-목록) 4~6장**(Frontend 3차 구현 기준)을 따릅니다. 아래의 연동 원칙(인증 정보, 권한 최소화, 캐싱, 장애 격리)은 그대로 유효합니다.
 
 Frontend는 GitHub, GitLab, Kubernetes, Prometheus에 **직접 접근하지 않고** Backend API만 호출합니다. Backend의 연동 계층은 아래 원칙을 따릅니다.
 
@@ -1047,4 +1040,5 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-14 | 3차 API 형식을 [Backend API 구현 목록](Backend-API-구현-목록)으로 일원화 (6.2, 8장 안내 추가) | 김석현 |
 | 2026-10-12 | 3차 최초 작성: 구현 API를 `develop`(`858bdad`) 코드 기준으로 정리, 3차 API 설계안 반영(2차 Issue #147, 3차 화면설계서) | 김석현 |
