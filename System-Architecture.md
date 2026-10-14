@@ -1,5 +1,7 @@
 # System Architecture
 
+> 온프레미스 상세 설계: [ON1 온프레미스 설계](https://github.com/Team-likelion-3rd-Project/likelion-devops-7th-3rd-team02/wiki/ON1%E2%80%90Onprem%E2%80%90Design). VM 3대 kubeadm·containerd·Calico·Argo CD·Redis를 포함하며 실제 구축 결과는 M2 이후 기록합니다.
+
 ## 개요
 ![아키텍처]({{이미지 경로}})
 
