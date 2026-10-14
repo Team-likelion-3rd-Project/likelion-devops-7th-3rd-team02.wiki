@@ -195,7 +195,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 }
 ```
 
-- `statusCounts`: 시안의 칸 제목 "할 일 6 / 진행 중 5 / 완료 13"과 "전체 24개"용. **`status` 필터를 뺀 나머지 조건**(keyword, assigneeId)으로 센 상태별 건수입니다. 한 번의 `GROUP BY status` 쿼리로 구하므로 Frontend가 상태별로 3번 호출하지 않아도 됩니다.
+- `statusCounts`: 시안의 칸 제목 "할 일 6 / 진행 중 5 / 완료 13"과 "전체 24개"용. **`status` 필터를 뺀 나머지 조건**(keyword, assigneeId)으로 센 상태별 건수입니다. 상태 칩으로 하나를 골라도 세 상태 건수가 모두 나옵니다. 한 번의 `GROUP BY status` 쿼리로 구하므로 Frontend가 상태별로 3번 호출하지 않아도 됩니다.
+- `totalCount`: `status`까지 포함한 **모든 조건**의 전체 건수(페이지 이동용). `page`는 0부터 시작(Spring Pageable 기본) — Frontend 확인 2026-10-14
 
 - 구현: Spring Data `Pageable` + `Specification`(또는 QueryDSL) 조합, 조회 인덱스는 [ERD](ERD) 2장
 - **완료 조건**: 키워드·상태·담당자 조합 조회, `totalCount`가 필터 결과 전체 건수와 일치, Postman 테스트 추가
@@ -341,7 +342,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 |------|----|
 | status, stages[].status | `RUNNING` / `SUCCESS` / `FAILED` / `PENDING` ([6.1](#61-gitlab-파이프라인--status) 변환 규칙) |
 | stages[].name | `BUILD` / `TEST` / `IMAGE` / `VERIFY` / `DEPLOY` (`.gitlab-ci.yml`의 stage `build`, `test`, `image`, `verify`, `deploy`를 대문자로) |
-| commitMessage | 커밋 제목 한 줄. 못 가져오면 `null` |
+| commitMessage | 커밋 제목 한 줄. **포함함**(확정 2026-10-14). GitLab 파이프라인 API에는 커밋 메시지가 없어 커밋 조회(`GET /projects/:id/repository/commits/:sha`)를 추가로 하고 SHA별로 캐시합니다. 못 가져오면 `null` → Frontend는 SHA만 표시 |
 
 - CI/CD 화면은 `size=1`로 "현재 상태"를, `size=10`으로 이력을 호출합니다. 단계(`stages`)는 **목록의 모든 파이프라인에 항상** 포함합니다(상세 C2 호출 없음). 시안 이력의 "실패 (Test)"는 `stages`에서 처음 실패한 단계로 표시합니다.
 - 시안의 "소요 시간 5분 02초", 단계별 "1분 12초"는 `startedAt`·`finishedAt` 차이로 Frontend가 계산합니다.
@@ -457,7 +458,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 |------|------|------|
 | httpRequestCount | 건 | `range` 동안 요청 수 |
 | errorRate | **%** (0~100) | 5xx 응답 비율 |
-| avgResponseTimeMs | ms | 평균 응답 시간 |
+| avgResponseTimeMs | ms | 평균 응답 시간 (요약 카드) |
+| series[].responseTimeMs | ms | 구간별 응답 시간 (추이 차트). 요약은 `avgResponseTimeMs`, 추이는 `responseTimeMs`로 이름이 다름 — Frontend 타입과 같음 |
 | cpuUsage, memoryUsage | **%** (0~100) | Backend Pod 평균 |
 | replicas | 개 | Backend Deployment 준비·목표 레플리카 |
 | series | 12개 점 | `range`를 12구간으로 나눈 추이 (`1h`=5분, `6h`=30분, `24h`=2시간 간격) |
@@ -677,7 +679,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | 8 | 소셜 로그인 범위 | GitHub·Google 둘 다 P2. 일정이 부족하면 GitHub만 | ✅ 확정 — 콜백 규칙은 X1~X3 (10/14) |
 | 9 | 장애 자동 해결 규칙 | 확인된 장애는 30분 안정 시 자동 해결, 미확인은 유지 | ✅ 확정 — I6 표 (10/14) |
 | 10 | 배포 이력 출처 | CI가 D3 Webhook으로 기록 (도구·클러스터와 무관) | |
-| 11 | 클라우드·환경 상태 화면 (12장) | 대시보드에 환경 카드 + 모니터링에 "인프라" 탭 | ⏳ FE가 배치·구상 후 회신 |
+| 11 | 클라우드·환경 상태 화면 (12장) | 대시보드에 환경 카드 + 모니터링에 "인프라" 탭 | ⏳ 화면 위치는 FE 구상 중. **E1~E3 응답 형식은 확정** (12.1~12.4) |
 
 ---
 
@@ -781,9 +783,9 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 
 ---
 
-## 12. 클라우드·환경 상태 API (제안)
+## 12. 클라우드·환경 상태 API (E1~E3 형식 확정, E4~E6 제안)
 
-DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한 곳에서 확인"**(로그인 시안 문구)입니다. 현재 시안은 **앱 단위**(배포, 파드, 앱 지표)까지 보여 주고, 앱을 받치는 **인프라 단위**(노드, 오토스케일, DB, 로드밸런서)와 **환경 구분**(온프레미스 dev / AWS prod)은 없습니다. 3차 커리큘럼(온프레미스 → AWS → 시나리오 검증)과 직접 맞물리는 부분이라 아래 API를 제안합니다. **화면이 정해지면** 구현 목록에 확정합니다([8장](#8-결정이-필요한-항목) #11).
+DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한 곳에서 확인"**(로그인 시안 문구)입니다. 현재 시안은 **앱 단위**(배포, 파드, 앱 지표)까지 보여 주고, 앱을 받치는 **인프라 단위**(노드, 오토스케일, DB, 로드밸런서)와 **환경 구분**(온프레미스 dev / AWS prod)은 없습니다. 3차 커리큘럼(온프레미스 → AWS → 시나리오 검증)과 직접 맞물리는 부분이라 아래 API를 제안합니다. **E1~E3은 Frontend(@ssac-JW)가 인프라 상태 화면을 설계하면서 질문한 내용에 맞춰 응답 형식을 확정했습니다(2026-10-14).** 화면 위치는 Frontend가 구상 중입니다([8장](#8-결정이-필요한-항목) #11).
 
 | # | API | 내용 | 데이터 출처 | 우선순위 |
 |---|-----|------|-------------|----------|
@@ -794,14 +796,28 @@ DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한
 | E5 | `GET /api/projects/{projectId}/cloud/load-balancer?env=` | 대상 정상·비정상 수, 5xx 수, 응답 시간 | AWS ELB API + CloudWatch / 온프렘은 Ingress Controller 지표 | P2 |
 | E6 | `GET /api/projects/{projectId}/cloud/cost` | 이번 달 비용, 예산 대비 비율 | AWS Cost Explorer, Budgets | P3 |
 
-**E1 응답 예시 (설계안)**
+### 12.1 공통 규칙 (확정 2026-10-14)
+
+| 항목 | 규칙 |
+|------|------|
+| `env` 값 | 고정값이 아니라 **E1 목록의 `name`을 그대로** 사용. 환경 목록은 Backend 설정(`devflow.environments`)에서 정함 (지금 계획: `dev`, `production`) |
+| `env` 생략 | Backend가 떠 있는 환경 (K1, K2, O1의 기존 호출과 같음) |
+| 없는 `env` | 404 `ENVIRONMENT_NOT_FOUND` |
+| `collectedAt` | E1·E2·E3 모두 포함. 다른 운영 데이터와 같이 수집 시각·지연 표시에 사용 |
+| health 값 | 배포(D1) `health`와 **같은 값**에 `UNKNOWN`만 추가: `HEALTHY`(정상) / `DEGRADED`(경고) / `DOWN`(장애) / `UNKNOWN`(확인 불가) |
+
+### 12.2 E1. 환경 목록·요약
+`GET /api/projects/{projectId}/environments` → 배열 (설정된 환경은 **항상 모두** 포함)
+
 ```json
 [
   {
     "name": "dev",
     "label": "온프레미스 (kubeadm)",
     "health": "HEALTHY",
+    "reason": null,
     "currentImageTag": "v0.9.4-a41e9d7",
+    "lastDeployedAt": "2026-10-14T14:29:00+09:00",
     "replicas": { "ready": 2, "desired": 2 },
     "openIncidents": 0,
     "collectedAt": "2026-10-14T14:32:08+09:00"
@@ -809,14 +825,76 @@ DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한
   {
     "name": "production",
     "label": "AWS",
-    "health": "DEGRADED",
+    "health": "UNKNOWN",
+    "reason": "UNREACHABLE",
     "currentImageTag": "v0.9.3-7f3c2a1",
-    "replicas": { "ready": 3, "desired": 3 },
+    "lastDeployedAt": "2026-10-14T14:20:00+09:00",
+    "replicas": null,
     "openIncidents": 1,
-    "collectedAt": "2026-10-14T14:32:08+09:00"
+    "collectedAt": "2026-10-14T14:25:40+09:00"
   }
 ]
 ```
+
+**health 판정**
+
+| health | 조건 (위에서부터 먼저 맞는 것) |
+|--------|-------------------------------|
+| `UNKNOWN` | 환경의 Kubernetes·Prometheus에 연결할 수 없음, 또는 아직 배포가 없음 (`reason` 참고) |
+| `DOWN` | Backend 준비 레플리카 0, 또는 `CRITICAL` 장애가 열려 있음 |
+| `DEGRADED` | 준비 레플리카 < 목표, 또는 `WARNING` 장애가 열려 있음 |
+| `HEALTHY` | 그 외 |
+
+**데이터를 못 가져오는 환경, 배포가 없는 환경** — 목록에서 빼지 않고 `health: "UNKNOWN"`과 `reason`으로 구분합니다. 목록 API 전체는 항상 200입니다(한 환경 때문에 다른 환경까지 안 보이지 않도록).
+
+| reason | 상황 | 필드 값 |
+|--------|------|---------|
+| `null` | 정상 수집 | 모든 값 채움 |
+| `UNREACHABLE` | 그 환경의 Kubernetes·Prometheus 연결 실패 (예: prod에서 온프레미스 Prometheus 접근 불가) | `replicas: null`. `currentImageTag`·`lastDeployedAt`·`openIncidents`는 DevFlow DB 기록이라 그대로 채움. `collectedAt`은 **마지막으로 수집에 성공한 시각**(한 번도 없으면 `null`) |
+| `NOT_DEPLOYED` | 아직 배포 기록이 없음 | `currentImageTag: null`, `lastDeployedAt: null`, `replicas: null` |
+
+### 12.3 E2. 노드 상태
+`GET /api/projects/{projectId}/k8s/nodes?env=dev`
+
+```json
+{
+  "nodes": [
+    { "name": "k8s-master", "roles": ["control-plane"], "ready": true, "cpuUsage": 38.5, "memoryUsage": 61.2, "kubeletVersion": "v1.31.2", "createdAt": "2026-10-13T10:00:00+09:00" },
+    { "name": "k8s-worker-1", "roles": ["worker"], "ready": true, "cpuUsage": 55.0, "memoryUsage": 72.4, "kubeletVersion": "v1.31.2", "createdAt": "2026-10-13T10:05:00+09:00" },
+    { "name": "k8s-worker-2", "roles": ["worker"], "ready": false, "cpuUsage": null, "memoryUsage": null, "kubeletVersion": "v1.31.2", "createdAt": "2026-10-13T10:05:00+09:00" }
+  ],
+  "collectedAt": "2026-10-14T14:32:08+09:00"
+}
+```
+
+- `cpuUsage`, `memoryUsage`: % (0~100). 노드 지표를 못 가져오면 `null`
+- `roles`: 노드 라벨 `node-role.kubernetes.io/*`에서 추출, 없으면 `["worker"]`
+
+### 12.4 E3. HPA 상태
+`GET /api/projects/{projectId}/k8s/hpa?env=production`
+
+```json
+{
+  "hpas": [
+    {
+      "name": "backend-hpa",
+      "target": "backend",
+      "currentReplicas": 3,
+      "desiredReplicas": 4,
+      "minReplicas": 2,
+      "maxReplicas": 6,
+      "currentCpuUtilization": 72,
+      "targetCpuUtilization": 60
+    }
+  ],
+  "collectedAt": "2026-10-14T14:32:08+09:00"
+}
+```
+
+- `currentCpuUtilization`, `targetCpuUtilization`: % (요청 대비). 지표 수집 전이면 `null`
+- HPA가 없는 환경은 `"hpas": []`
+
+**E2·E3 연결 실패** — 환경 하나를 지정해 조회하는 API라, 연결할 수 없으면 다른 운영 API와 같이 502 `EXTERNAL_API_ERROR`로 응답합니다(사용자용 `message` 포함). Frontend는 E1의 `reason: "UNREACHABLE"`로 미리 "확인 불가"를 표시할 수 있습니다.
 
 **E2·E3 PromQL**
 | 값 | PromQL |
@@ -896,6 +974,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-14 | FE 2차 확인 반영: E1~E3 응답 형식 확정(health 값 공유 + `UNKNOWN`, `reason`, 미수집·미배포 환경 처리, `env` 규칙, `collectedAt`), 업무 목록 `totalCount`·`page` 기준, 파이프라인 `commitMessage` 포함, 응답 시간 필드명 확인 | @alberione1110 |
 | 2026-10-14 | FE 확인 반영: 7장 1~6번·권한 정책·업무 목록 형식 확정. 소셜 로그인 콜백 규칙(실패 형식, 같은 이메일 자동 연결, 1회용 code 60초·DB 저장, 환경별 주소) 확정. 장애 해결 버튼·자동 해결 규칙 확정 | @alberione1110 |
 | 2026-10-14 | 화면 시안 6장 대조: 업무 상태별 건수, 배포 커밋 메시지·실행 상태, 장애 상세 수치·안정화 여부, 소셜 로그인, 장애 해결, 배포 기록 Webhook 추가. 클라우드·환경 상태 API 제안(12장)과 API 외 개발 항목(13장) 추가 | @alberione1110 |
 | 2026-10-14 | 최초 작성: Frontend 3차 구현(PR #13) 호출 코드·타입·목 응답을 기준으로 Backend 구현 API 전체 정리 | @alberione1110 |

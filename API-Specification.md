@@ -955,6 +955,7 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 | 404 | PROJECT_NOT_FOUND | 프로젝트 없음 (현재 `NOT_FOUND`를 세분화) |
 | 404 | INTEGRATION_NOT_FOUND | GitHub·GitLab 연결 정보 없음 |
 | 404 | INCIDENT_NOT_FOUND | 장애 없음 |
+| 404 | ENVIRONMENT_NOT_FOUND | `devflow.environments`에 없는 `env` 값 (E1~E6) |
 | 409 | DUPLICATE_INTEGRATION | 이미 연결된 저장소·프로젝트 |
 | 409 | DUPLICATE_TASK_LINK | 이미 업무로 변환된 이슈 |
 | 409 | INVALID_INCIDENT_STATUS | 현재 상태에서 할 수 없는 변경 |
