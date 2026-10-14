@@ -71,6 +71,8 @@ erDiagram
     PROJECTS ||--o{ INCIDENTS : "has"
     USERS |o--o{ INCIDENTS : "assigned"
     USERS ||--o{ REFRESH_TOKENS : "issues"
+    PROJECTS ||--o{ DEPLOYMENTS : "records"
+    USERS ||--o{ USER_IDENTITIES : "links"
 
     PROJECT_INTEGRATIONS {
         bigint id PK
@@ -102,6 +104,10 @@ erDiagram
         varchar_30 source "ALERTMANAGER"
         varchar_255 fingerprint UK "Alertmanager 중복 방지"
         bigint assignee_id FK "NULL"
+        varchar_300 summary
+        double metric_current_value
+        double metric_threshold
+        boolean firing
         timestamp occurred_at
         timestamp acknowledged_at
         timestamp resolved_at
@@ -115,6 +121,26 @@ erDiagram
         varchar_50 event_type
         timestamp received_at
     }
+    DEPLOYMENTS {
+        bigint id PK
+        bigint project_id FK
+        varchar_30 environment
+        varchar_30 service
+        varchar_40 commit_sha
+        varchar_300 commit_message
+        varchar_100 image_tag
+        integer revision
+        varchar_20 status "IN_PROGRESS|SUCCESS|FAILED"
+        bigint pipeline_id
+        timestamp deployed_at
+    }
+    USER_IDENTITIES {
+        bigint id PK
+        bigint user_id FK
+        varchar_20 provider "GITHUB|GOOGLE"
+        varchar_100 provider_user_id
+        varchar_100 provider_login
+    }
     REFRESH_TOKENS {
         bigint id PK
         bigint user_id FK
@@ -125,7 +151,7 @@ erDiagram
     }
 ```
 
-> CI/CD 파이프라인, 배포 이력, Kubernetes 상태, 모니터링 지표는 **DB에 저장하지 않고** GitLab(또는 GitHub Actions)·Kubernetes·Prometheus API를 조회해 응답합니다. 배포 이력을 외부에서 조회할 수 없게 되면 `deployments` 테이블을 추가합니다(4.5).
+> CI/CD 파이프라인, Kubernetes 상태, 모니터링 지표는 **DB에 저장하지 않고** GitLab(또는 GitHub Actions)·Kubernetes·Prometheus API를 조회해 응답합니다. **배포 이력은 CI가 보낸 기록을 `deployments`에 저장**합니다(4.5).
 
 ---
 
@@ -279,12 +305,20 @@ Alertmanager 알림으로 만들어지는 장애 기록입니다. (API 명세 8.
 | source | varchar(30) | NOT NULL, `ALERTMANAGER` |
 | fingerprint | varchar(255) | Alertmanager 알림 fingerprint, 같은 알림 중복 생성 방지 |
 | assignee_id | bigint | NULL, FK → `users.id` |
+| summary | varchar(300) | NULL, 상세 설명 (시안 "p95 1.8초 (기준 1.0초)") |
+| metric_name | varchar(100) | NULL, 예: `http_p95_response_time` |
+| metric_current_value | double precision | NULL, 현재 값 |
+| metric_threshold | double precision | NULL, 기준 값 |
+| metric_unit | varchar(20) | NULL, 예: `s`, `%`, `count` |
+| firing | boolean | NOT NULL, Alertmanager가 아직 알림 중이면 true (시안 "현재 안정화됨" = false) |
 | occurred_at | timestamp(6) | NOT NULL, 알림 발생 시각 |
 | acknowledged_at | timestamp(6) | NULL |
 | resolved_at | timestamp(6) | NULL |
 | created_at, updated_at | timestamp(6) | |
 
 - 인덱스: (`project_id`, `status`, `occurred_at`) — 장애 목록·대시보드 배너
+- UNIQUE (`project_id`, `fingerprint`)
+- 자동 해결: `status=ACKNOWLEDGED`이고 `firing=false`로 30분 지나면 `RESOLVED` ([Backend API 구현 목록](Backend-API-구현-목록) I1~I3)
 
 ### 4.4 테이블: `webhook_deliveries` 🟠
 GitHub Webhook 중복 처리 방지용입니다. (API 명세 8.2)
@@ -299,13 +333,49 @@ GitHub Webhook 중복 처리 방지용입니다. (API 명세 8.2)
 
 - 보관 기간을 두고(예: 30일) 오래된 행은 정리합니다.
 
-### 4.5 필요할 때 추가하는 테이블
+### 4.5 테이블: `deployments` 🟠
+CI 배포 단계가 보낸 배포 기록입니다. ([Backend API 구현 목록](Backend-API-구현-목록) D1, D3) 온프레미스·AWS, GitLab·GitHub Actions 어느 쪽이든 같은 방식으로 쌓입니다.
+
+| 컬럼 | 타입 | 비고 |
+|------|------|------|
+| id | bigint | PK |
+| project_id | bigint | NOT NULL, FK → `projects.id` |
+| environment | varchar(30) | NOT NULL, 예: `dev`, `production` |
+| service | varchar(30) | NOT NULL, `backend` / `frontend` |
+| commit_sha | varchar(40) | NOT NULL |
+| commit_message | varchar(300) | NULL, 커밋 제목 한 줄 |
+| image_tag | varchar(100) | NOT NULL |
+| revision | integer | NULL, Kubernetes Deployment 리비전 |
+| status | varchar(20) | NOT NULL, `IN_PROGRESS` / `SUCCESS` / `FAILED` |
+| pipeline_id | bigint | NULL, CI 파이프라인 번호 |
+| deployed_at | timestamp(6) | NOT NULL |
+| created_at, updated_at | timestamp(6) | |
+
+- UNIQUE (`project_id`, `pipeline_id`, `service`): 같은 파이프라인의 시작·완료 기록은 한 행을 갱신
+- 인덱스: (`project_id`, `deployed_at` DESC) — 배포 이력·최근 배포
+
+### 4.6 테이블: `user_identities` 🟡
+GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목록](Backend-API-구현-목록) X1~X3)
+
+| 컬럼 | 타입 | 비고 |
+|------|------|------|
+| id | bigint | PK |
+| user_id | bigint | NOT NULL, FK → `users.id` |
+| provider | varchar(20) | NOT NULL, `GITHUB` / `GOOGLE` |
+| provider_user_id | varchar(100) | NOT NULL, 제공자의 사용자 ID |
+| provider_login | varchar(100) | NULL, GitHub 아이디 (커밋·PR 작성자와 팀원 연결에 사용) |
+| created_at, updated_at | timestamp(6) | |
+
+- UNIQUE (`provider`, `provider_user_id`)
+- 소셜 로그인만 쓰는 사용자를 위해 `users.password`를 **NULL 허용**으로 바꿉니다. 비밀번호가 없는 사용자의 이메일 로그인은 `INVALID_CREDENTIALS`로 처리합니다.
+- OAuth 접근 토큰은 로그인에만 쓰고 저장하지 않습니다.
+
+### 4.7 필요할 때 추가하는 테이블
 
 | 테이블 | 추가 조건 | 우선순위 |
 |--------|-----------|----------|
-| `refresh_tokens` (user_id, token_hash, expires_at, revoked_at) | Refresh Token·로그아웃 구현 시 (API 명세 2.3, 2.4). 토큰 원문이 아닌 해시만 저장 | 🟡 P2 |
-| `deployments` (project_id, environment, service, commit_sha, image_tag, revision, status, deployed_at) | 배포 이력을 Kubernetes·CI에서 바로 조회할 수 없을 때 CI가 배포 결과를 기록 | 필요 시 |
-| `users.github_login` 컬럼 | GitHub 아이디와 DevFlow 팀원 연결(커밋·PR 작성자 → `memberId`) 기능을 넣을 때 | 후속 |
+| `refresh_tokens` (user_id, token_hash, expires_at, revoked_at) | Refresh Token·로그아웃 구현 시. 토큰 원문이 아닌 해시만 저장 | ⚪ P3 |
+| `environments` (project_id, name, label, prometheus_url, k8s_api_url) | 클라우드·환경 상태 기능(구현 목록 12장)을 프로젝트별로 설정해야 할 때. 처음에는 Backend 설정 파일로 시작 | 결정 시 |
 
 ---
 
@@ -331,8 +401,10 @@ GitHub Webhook 중복 처리 방지용입니다. (API 명세 8.2)
 | V1 | 현재 스키마 기준선: `users`, `projects`, `project_members`, `tasks` + UNIQUE 제약 2개 | M3 |
 | V2 | 조회 인덱스 추가: `project_members(user_id)`, `tasks(project_id, created_at)`, `tasks(project_id, status)`, `tasks(project_id, assignee_id)` | M3 |
 | V3 | `project_integrations`, `external_task_links`, `webhook_deliveries` | GitHub·GitLab 연동 구현 시 |
-| V4 | `incidents` | 장애 기능 구현 시 |
-| V5 | `refresh_tokens` | P2 인증 개선 시 |
+| V4 | `incidents` (요약·지표·`firing` 컬럼 포함) | 장애 기능 구현 시 (M4) |
+| V5 | `deployments` | 배포 기록 Webhook 구현 시 (M3~M4) |
+| V6 | `user_identities`, `users.password` NULL 허용 | 소셜 로그인 구현 시 (M5) |
+| V7 | `refresh_tokens` | P3 인증 개선 시 |
 
 - Flyway 도입 후 `local` 프로필도 `ddl-auto: validate`로 바꿔 모든 환경이 같은 방식으로 스키마를 만듭니다.
 - 기존 dev DB에는 `baselineOnMigrate`로 V1을 기준선으로 등록합니다.
@@ -344,4 +416,5 @@ GitHub Webhook 중복 처리 방지용입니다. (API 명세 8.2)
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-14 | 화면 시안 대조 반영: `deployments`, `user_identities` 추가, `incidents`에 요약·지표·`firing` 컬럼 추가, 마이그레이션 V4~V7 갱신 | 김석현 |
 | 2026-10-12 | 3차 최초 작성: 현재 스키마를 `develop`(`858bdad`) 엔티티 기준으로 정리, 3차 추가 테이블 설계안과 마이그레이션 계획 추가. 2차 ERD는 [2차 ERD](2차-ERD)로 이동 | 김석현 |

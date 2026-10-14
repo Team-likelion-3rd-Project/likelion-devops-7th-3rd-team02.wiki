@@ -5,11 +5,12 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | 항목 | 내용 |
 |------|------|
 | 기준 코드 | `develop` `f6966da` (Backend 2차 구현 + Frontend 3차 화면, PR #13) |
-| 근거 자료 | Frontend 호출 코드 `frontend/src/api/*.ts`, 응답 타입 `frontend/src/types/*.ts`, 목 응답 `frontend/src/mocks/*.ts` · 화면설계서 `docs/frontend/Frontend_Design_Phase3.md` (3차 Issue #5, #12) · 2차 레포 Issue #147 `[DOCS] 3차 기획 논의` · Wiki [API Specification](API-Specification), [ERD](ERD) |
-| 작성 | @alberione1110 (2026-10-14) |
+| 근거 자료 | Frontend 호출 코드 `frontend/src/api/*.ts`, 응답 타입 `frontend/src/types/*.ts`, 목 응답 `frontend/src/mocks/*.ts` · 화면설계서 `docs/frontend/Frontend_Design_Phase3.md` (3차 Issue #5, #12) · 2차 레포 Issue #147 `[DOCS] 3차 기획 논의` · Wiki [API Specification](API-Specification), [ERD](ERD) · **화면 시안 6장**(로그인, 대시보드, CI/CD, 프로젝트 만들기, 작업 보드, 모니터링 — 2026-10-14 공유) |
+| 작성 | @alberione1110 (2026-10-14 최초, 같은 날 시안 대조 반영) |
 
 > **원칙: Frontend가 이미 구현한 형식을 계약으로 삼습니다.**
-> Frontend 화면 6종이 목 데이터로 완성되어 있으므로, 경로·필드명·상태 값은 Frontend 코드에 맞추고 Backend가 그 형식으로 응답합니다. Frontend 변경이 필요한 곳은 [7장](#7-frontend-변경-요청)에 따로 적었습니다(1건).
+> Frontend 화면 6종이 목 데이터로 완성되어 있으므로, 경로·필드명·상태 값은 Frontend 코드에 맞추고 Backend가 그 형식으로 응답합니다. Frontend 변경이 필요한 곳은 [7장](#7-frontend-변경-요청)에 따로 적었습니다.
+> 화면 시안에는 있지만 현재 Frontend 코드에는 아직 없는 값(소셜 로그인, 장애 상세 수치, 배포 커밋 메시지 등)은 [11장](#11-화면-시안-대조-결과)에서 찾아 API에 추가했습니다. 추가 필드는 모두 **선택 필드**라 기존 Frontend 코드는 그대로 동작합니다.
 > [API Specification](API-Specification)의 3차 설계안(6.2 추가 필드, 8장) 중 이 문서와 다른 부분은 **이 문서가 우선**합니다.
 
 ---
@@ -21,10 +22,13 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | ✅ 구현 완료, 그대로 사용 | 8 | 회원가입, 로그인, 내 정보, 팀원 등록·목록, 업무 상태·담당자 변경(응답 업무 객체에 이슈·PR 필드만 추가), 헬스체크 |
 | 🔧 구현됨, 변경 필요 | 6 | 프로젝트 생성·목록·상세(`role` 추가), 업무 목록(검색·필터·페이지 + 응답 형식), 업무 생성·상세(이슈·PR 필드) |
 | 🆕 신규, Frontend가 호출 | 15 | 업무 수정, GitHub 연동 4, GitLab 연동 2, 파이프라인, 배포, K8s 2, 모니터링, 장애 3 |
-| 🆕 신규, Backend 전용 | 2 | GitHub Webhook, Alertmanager Webhook |
+| 🆕 신규, Backend 전용 | 3 | GitHub Webhook, Alertmanager Webhook, 배포 기록 Webhook(CI → DevFlow) |
+| 🆕 신규, 시안 대조로 추가 | 4 | GitHub 로그인, Google 로그인, 소셜 로그인 토큰 교환, 장애 해결 처리 |
+| 💡 제안, 화면 미정 | 6 | 환경 요약, 노드, HPA, DB, 로드밸런서, 비용 ([12장](#12-클라우드환경-상태-api-제안)) |
 | 🆕 신규, 화면 없음 (#147 계획) | 7 | 프로젝트 수정·삭제, 팀원 제거·역할 변경, 업무 삭제, 프로필 수정, GitLab 연결 해제 |
-| ⏸ 후순위 | 9 | 토큰 갱신·로그아웃, PR·커밋·브랜치 조회, 파이프라인·배포·장애 상세, GitHub 로그인 |
-| 🛠 공통 개선 | 5 | 401 인증 응답, 400 입력 오류 처리, 오류 코드 정리, 외부 연동 계층, 시간 형식 |
+| ⏸ 후순위 | 8 | 토큰 갱신·로그아웃, PR·커밋·브랜치 조회, 파이프라인·배포·장애 상세 |
+| 🛠 공통 개선 | 5 | 401 인증 응답, 400 입력 오류 처리, 오류 코드 정리, 외부 연동 계층, 시간 형식 ([9장](#9-공통-개선--m2)) |
+| 🧩 API 외 개발 | 23 + DB 7단계 | 구조, 외부 연동·수집, 알림 규칙, 보안·권한, 소셜 로그인, DB 마이그레이션, 테스트 ([13장](#13-backend-추가-개발-항목-api-외)) |
 
 **우선순위 기준**
 - **P0** Frontend가 지금 호출하는데 Backend에 없거나 형식이 다른 API (화면이 실제 데이터로 동작하는 데 필요)
@@ -83,7 +87,11 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | I3 | 장애 담당자 변경 | PATCH | `/api/projects/{projectId}/incidents/{incidentId}/assignee` | 모니터링 화면 | P1 | 🆕 |
 | I4 | 장애 상세 | GET | `/api/projects/{projectId}/incidents/{incidentId}` | — | P3 | ⏸ |
 | I5 | Alertmanager Webhook | POST | `/api/webhooks/alertmanager` | — (Alertmanager가 호출) | P1 | 🆕 |
-| X1 | GitHub 계정 로그인 | GET | `/api/auth/oauth/github/authorize`, `/callback` | — | P3 | ⏸ |
+| I6 | 장애 해결 처리 | PATCH | `/api/projects/{projectId}/incidents/{incidentId}/resolve` | 모니터링 화면 (버튼 추가 필요) | P2 | 🆕 시안 |
+| D3 | 배포 기록 Webhook | POST | `/api/webhooks/deployments` | — (CI 배포 단계가 호출) | P1 | 🆕 |
+| X1 | GitHub로 계속하기 | GET | `/oauth2/authorization/github` | 로그인 화면 (시안) | P2 | 🆕 시안 |
+| X2 | Google로 계속하기 | GET | `/oauth2/authorization/google` | 로그인 화면 (시안) | P2 | 🆕 시안 |
+| X3 | 소셜 로그인 토큰 교환 | POST | `/api/auth/oauth/token` | 로그인 콜백 화면 (시안) | P2 | 🆕 시안 |
 | H1 | 헬스체크 | GET | `/actuator/health`, `/liveness`, `/readiness` | 2차 상태 화면 | — | ✅ |
 
 > ✅ API의 요청·응답 필드(`email`, `memberId` 등)와 오류 코드는 [API Specification](API-Specification) 1~6장에 정의되어 있습니다.
@@ -182,9 +190,12 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 ```json
 {
   "tasks": [ { /* T2 업무 객체 */ } ],
-  "totalCount": 37
+  "totalCount": 24,
+  "statusCounts": { "TODO": 6, "IN_PROGRESS": 5, "DONE": 13 }
 }
 ```
+
+- `statusCounts`: 시안의 칸 제목 "할 일 6 / 진행 중 5 / 완료 13"과 "전체 24개"용. **`status` 필터를 뺀 나머지 조건**(keyword, assigneeId)으로 센 상태별 건수입니다. 한 번의 `GROUP BY status` 쿼리로 구하므로 Frontend가 상태별로 3번 호출하지 않아도 됩니다.
 
 - 구현: Spring Data `Pageable` + `Specification`(또는 QueryDSL) 조합, 조회 인덱스는 [ERD](ERD) 2장
 - **완료 조건**: 키워드·상태·담당자 조합 조회, `totalCount`가 필터 결과 전체 건수와 일치, Postman 테스트 추가
@@ -332,7 +343,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | stages[].name | `BUILD` / `TEST` / `IMAGE` / `VERIFY` / `DEPLOY` (`.gitlab-ci.yml`의 stage `build`, `test`, `image`, `verify`, `deploy`를 대문자로) |
 | commitMessage | 커밋 제목 한 줄. 못 가져오면 `null` |
 
-- CI/CD 화면은 `size=1`로 "현재 상태"를, `size=10`으로 이력을 호출합니다. 단계(`stages`)는 목록 응답에 포함합니다(상세 C2 호출 없음).
+- CI/CD 화면은 `size=1`로 "현재 상태"를, `size=10`으로 이력을 호출합니다. 단계(`stages`)는 **목록의 모든 파이프라인에 항상** 포함합니다(상세 C2 호출 없음). 시안 이력의 "실패 (Test)"는 `stages`에서 처음 실패한 단계로 표시합니다.
+- 시안의 "소요 시간 5분 02초", 단계별 "1분 12초"는 `startedAt`·`finishedAt` 차이로 Frontend가 계산합니다.
 - 출처: GitLab `GET /projects/:id/pipelines` + `GET /projects/:id/pipelines/:pid/jobs`(단계 상태). 15초 캐시.
 
 ### D1. 배포 이력 — P1
@@ -349,7 +361,9 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
       "commitSha": "7f3c2a1d9e",
       "environment": "production",
       "status": "SUCCESS",
-      "deployedAt": "2026-10-14T12:48:00+09:00"
+      "deployedAt": "2026-10-14T12:48:00+09:00",
+      "commitMessage": "로그인 만료 처리 추가",
+      "health": "HEALTHY"
     }
   ],
   "totalCount": 14,
@@ -362,9 +376,34 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | status | `SUCCESS` / `FAILED` / `IN_PROGRESS` |
 | environment | 배포 환경 이름 (`dev` = 온프레미스, `production` = AWS) |
 | revision | Kubernetes Deployment 리비전 |
+| commitMessage | 커밋 제목 한 줄 (시안 "7f3c2a1 로그인 만료 처리 추가"). 없으면 `null` |
+| health | **가장 최근 배포에만** 채움: `HEALTHY`(레플리카 모두 준비, 시안 "정상 실행 중") / `DEGRADED`(일부만 준비) / `DOWN`(준비 0). 이전 배포는 `null`. K1과 같은 Kubernetes 조회 결과로 계산 |
 
-- 출처(1안, 권장): 파이프라인의 `deploy` 단계 결과 = 배포 1건. 이미지 태그는 커밋 SHA(`$CI_COMMIT_SHORT_SHA`).
-- 출처(2안): Kubernetes ReplicaSet 이력(`deployment.kubernetes.io/revision`). 3차는 클러스터가 바뀌므로(온프렘 → AWS) 1안을 기본으로 합니다.
+- 출처: **CI 배포 단계가 D3 Webhook으로 배포 결과를 보내고, Backend가 `deployments` 테이블에 저장**합니다([ERD](ERD) 4.5). 온프레미스·AWS 어느 클러스터에 배포해도, GitLab·GitHub Actions 어느 도구를 써도 같은 방식으로 이력이 쌓입니다.
+- 파이프라인 `deploy` 단계 조회나 ReplicaSet 이력만으로는 커밋 메시지·리비전·환경을 한 번에 얻기 어려워 쓰지 않습니다.
+
+### D3. 배포 기록 Webhook — P1 (Backend 전용)
+`POST /api/webhooks/deployments` — CI 파이프라인 배포 단계의 마지막(`scripts/deploy.sh`, `health-check.sh` 뒤)에 호출
+
+```json
+{
+  "projectId": 1,
+  "environment": "production",
+  "service": "backend",
+  "commitSha": "7f3c2a1d9e",
+  "commitMessage": "로그인 만료 처리 추가",
+  "imageTag": "v0.9.3-7f3c2a1",
+  "revision": 14,
+  "status": "SUCCESS",
+  "pipelineId": 317,
+  "deployedAt": "2026-10-14T14:20:00+09:00"
+}
+```
+
+- 인증: 공유 토큰 헤더(`Authorization: Bearer ${DEPLOY_WEBHOOK_TOKEN}`), CI 변수로 등록
+- 배포 시작 시 `IN_PROGRESS`로 한 번, 끝나면 `SUCCESS`/`FAILED`로 한 번 보냅니다(같은 `pipelineId`+`service`면 갱신).
+- `revision`은 배포 후 Deployment의 `deployment.kubernetes.io/revision` 주석에서 읽습니다.
+- **완료 조건**: CI로 한 번 배포하면 CI/CD 화면 "현재 배포"와 대시보드 "최근 배포"에 표시
 
 ### K1. Kubernetes Deployment 상태 — P1
 `GET /api/projects/{projectId}/k8s/deployments`
@@ -441,10 +480,24 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
   "severity": "WARNING",
   "occurredAt": "2026-10-14T12:48:00+09:00",
   "source": "Alertmanager",
-  "assigneeId": null
+  "assigneeId": null,
+  "summary": "p95 1.8초 (기준 1.0초)",
+  "metric": { "name": "http_p95_response_time", "currentValue": 1.8, "threshold": 1.0, "unit": "s" },
+  "firing": true,
+  "acknowledgedAt": null,
+  "resolvedAt": null
 }
 ```
 
+| 추가 필드 | 시안 위치 | 설명 |
+|-----------|-----------|------|
+| summary | 장애 제목 아래 "p95 1.8초 (기준 1.0초)" | 알림 규칙의 `annotations.description`. 없으면 `metric`으로 Backend가 만듦 |
+| metric | 같은 줄의 수치, 대시보드 배너 "기준(1.0초)" | 알림 규칙의 현재 값·기준 값·단위. 지표가 없는 알림은 `null` |
+| firing | 두 번째 장애 "현재 안정화됨" | Alertmanager가 아직 알림을 보내는 중이면 `true`, `resolved`를 보냈으면 `false` |
+| acknowledgedAt, resolvedAt | — | 확인·해결 시각 |
+
+- "14:20부터 12분째"는 `occurredAt`으로, "확인함"은 `status=ACKNOWLEDGED`로, 대시보드 "주의가 필요한 항목이 1건"은 `status=OPEN` 개수로 Frontend가 만듭니다.
+- **상태 규칙**: Alertmanager `firing` → 새 장애 `OPEN` / `resolved` → `firing=false`. 아무도 확인하지 않은 `OPEN`은 그대로 유지해 사람이 보게 하고, `ACKNOWLEDGED`는 30분 동안 다시 울리지 않으면 자동 `RESOLVED`. 사람이 I6으로 직접 해결 처리할 수도 있습니다.
 - `status`: `OPEN` → `ACKNOWLEDGED` → `RESOLVED`, `severity`: `CRITICAL` / `WARNING` / `INFO`
 - 담당자 이름은 Frontend가 팀원 목록(M2)으로 찾습니다.
 - 오류: `OPEN`이 아닌 장애 확인 → 409 `INVALID_INCIDENT_STATUS`, 팀원이 아닌 담당자 → 400 `INVALID_INCIDENT_ASSIGNEE`, 없음 → 404 `INCIDENT_NOT_FOUND`
@@ -453,9 +506,32 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 `POST /api/webhooks/alertmanager` — Alertmanager의 webhook receiver가 호출 (클러스터 내부 전용)
 
 - 인증: JWT 대신 공유 토큰 헤더(`Authorization: Bearer ${ALERTMANAGER_WEBHOOK_TOKEN}`) 확인, Ingress로 외부에 노출하지 않음
-- 알림마다 `fingerprint`로 장애를 찾거나 새로 만듦. `status=firing` → `OPEN`, `status=resolved` → `RESOLVED`
-- `title` = `annotations.summary`(없으면 `alertname`), `severity` = `labels.severity`, 프로젝트 = `labels.devflow_project_id`(Prometheus 알림 규칙에 라벨 추가)
+- 알림마다 `fingerprint`로 장애를 찾거나 새로 만듦. 상태 규칙은 I1~I3의 "상태 규칙" 참고
+- `title` = `annotations.summary`(없으면 `alertname`), `summary` = `annotations.description`, `metric` = `annotations.current_value`·`threshold`·`unit`, `severity` = `labels.severity`, 프로젝트 = `labels.devflow_project_id` (알림 규칙 작성 기준은 [13장](#13-backend-추가-개발-항목-api-외) B-3)
 - **완료 조건**: 테스트 알림을 보내면 모니터링 화면 장애 목록과 대시보드 배너에 표시
+
+### I6. 장애 해결 처리 — P2
+`PATCH /api/projects/{projectId}/incidents/{incidentId}/resolve` — 요청 body 없음, 응답은 장애 객체
+
+- 시안에는 버튼이 없지만, 알림이 꺼지지 않거나 사람이 원인을 처리한 뒤 목록에서 내리려면 필요합니다(Frontend에 "해결" 버튼 추가 요청, [7장](#7-frontend-변경-요청)).
+- 이미 `RESOLVED`면 409 `INVALID_INCIDENT_STATUS`
+
+### X1~X3. 소셜 로그인 (GitHub, Google) — P2
+시안 로그인 화면의 "GitHub로 계속하기", "Google로 계속하기" 버튼입니다. Spring Security OAuth2 Client를 사용합니다.
+
+| 단계 | 흐름 |
+|------|------|
+| 1 | Frontend 버튼 → 브라우저를 `/oauth2/authorization/github` 또는 `/google`로 이동 |
+| 2 | 사용자가 GitHub·Google에서 동의 → `/login/oauth2/code/{provider}`로 돌아옴 (Spring Security가 처리) |
+| 3 | Backend가 이메일로 사용자를 찾거나 새로 만들고, **1회용 코드**(유효 1분)를 붙여 Frontend `/oauth/callback?code=...`로 리다이렉트 |
+| 4 | Frontend가 X3 `POST /api/auth/oauth/token` `{ "code": "..." }` → 기존 로그인과 같은 `{ accessToken, tokenType }` 응답 |
+
+- Access Token을 URL에 직접 붙이지 않기 위해 1회용 코드를 거칩니다(브라우저 기록·로그에 토큰이 남지 않도록).
+- 같은 이메일로 이미 가입한 사용자면 그 계정에 소셜 계정을 연결합니다. GitHub에서 이메일을 비공개로 한 경우 기본 이메일(`GET /user/emails`)을 사용합니다.
+- GitHub 로그인 시 `githubLogin`을 저장해 두면, 커밋·PR 작성자와 DevFlow 팀원 연결(후속)에 그대로 쓸 수 있습니다.
+- `/oauth2/**`, `/login/oauth2/**`는 Ingress에서 Backend로 전달되도록 경로를 추가해야 합니다(현재 `/api`만 전달).
+- 환경 변수: `GITHUB_OAUTH_CLIENT_ID/SECRET`, `GOOGLE_OAUTH_CLIENT_ID/SECRET`, `FRONTEND_BASE_URL` (Secret)
+- 저장: [ERD](ERD) 4.6 `user_identities`, `users.password`는 소셜 전용 사용자를 위해 NULL 허용으로 변경
 
 ### G5. GitHub Webhook — P2 (Backend 전용)
 `POST /api/webhooks/github` — 이슈·PR 상태 자동 반영
@@ -530,7 +606,13 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 |---|------|---------------|------|------|
 | 1 | 업무 목록 응답 (T1) | `data`를 `Task[]`로 받음 (`api/taskApi.ts` 주석: "페이지 정보 포함 여부는 Backend 확인 전") | `{ tasks: Task[], totalCount }`로 받기 | 파이프라인·배포 목록과 형식을 통일하고, 페이지 이동에 전체 건수 사용. 2차 화면(`useProjectDetailData`)도 같이 수정 |
 
-그 외 경로, 필드명, 상태 값은 모두 Frontend 코드를 그대로 따릅니다.
+| 2 | 작업 보드 칸 건수 (T1) | 상태별 전체 건수를 얻을 방법 미정 | `statusCounts` 사용 | 시안 "할 일 6 / 진행 중 5 / 완료 13" |
+| 3 | 장애 상세 수치 (I1) | 제목, 경과 시간, 출처만 표시 | `summary`, `firing` 표시 | 시안 "p95 1.8초 (기준 1.0초)", "현재 안정화됨" |
+| 4 | 현재 배포 (D1) | 커밋은 SHA만, 상태 배지는 배포 결과 | `commitMessage`, `health` 사용 | 시안 "7f3c2a1 로그인 만료 처리 추가", "정상 실행 중" |
+| 5 | 소셜 로그인 (X1~X3) | 버튼 없음 (설계서 1.3: 구현 전 미표시) | 버튼과 `/oauth/callback` 화면 추가 | 시안 로그인 화면 |
+| 6 | 장애 해결 (I6) | 버튼 없음 | "해결" 버튼 추가 (선택) | 확인 후 목록에서 내리기 |
+
+1번 외에는 모두 **필드·화면 추가**라 기존 코드는 그대로 동작합니다. 그 외 경로, 필드명, 상태 값은 모두 Frontend 코드를 그대로 따릅니다.
 
 ---
 
@@ -544,7 +626,11 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | 4 | 장애 확인·담당자 지정 권한 | 팀원 전체 | |
 | 5 | 3차 CI/CD 도구 | (팀 결정) — GitHub Actions면 C1·D1 출처만 바뀌고 응답 형식은 동일 | |
 | 6 | 장애 수집 대상 | Alertmanager Webhook (I5) | |
-| 7 | 업무 목록 응답 형식 변경 (7장) | `{ tasks, totalCount }` | |
+| 7 | 업무 목록 응답 형식 변경 (7장) | `{ tasks, totalCount, statusCounts }` | |
+| 8 | 소셜 로그인 범위 | GitHub·Google 둘 다 P2. 일정이 부족하면 GitHub만 | |
+| 9 | 장애 자동 해결 규칙 | 확인된 장애는 30분 안정 시 자동 해결, 미확인은 유지 | |
+| 10 | 배포 이력 출처 | CI가 D3 Webhook으로 기록 (도구·클러스터와 무관) | |
+| 11 | 클라우드·환경 상태 화면 (12장) | 대시보드에 환경 카드 + 모니터링에 "인프라" 탭 | |
 
 ---
 
@@ -567,12 +653,195 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | M2 (~10/16) | 컨테이너 대응 + 공통 개선 | 9장 #1~#3, CORS, graceful shutdown | develop 머지, CI 통과 |
 | M3 (~10/23) | **P0: 화면이 실제 데이터로 동작** | P1~P3 `role`, T1 검색·페이지, T2·T3 이슈·PR 필드, T4 업무 수정 + Flyway V1·V2 | 목 모드 없이 작업 보드·대시보드(내 작업) 동작, Postman 테스트 추가 |
 | M3~M4 | **P1-a: GitHub·GitLab 연동** | G1~G4, L1·L2, C1, D1 + Flyway V3 | 프로젝트 만들기에서 연결 → CI/CD 화면에 실제 파이프라인·배포 이력 표시 |
-| M4 (~10/30) | **P1-b: 운영 상태** | K1, K2, O1, I1~I3, I5 + Flyway V4 | 모니터링 화면이 실제 클러스터·Prometheus 데이터 표시, 테스트 알림이 장애로 등록 |
-| M5 (~11/06) | P2 | G5 Webhook, 5장 API | PR Merge 시 업무 자동 `DONE` |
-| 여유 시 | P3 | A4·A5, G6~G8, C2, D2, I4, X1 | — |
+| M3~M4 | **P1-a': 배포 기록** | D3 Webhook + CI 배포 단계에 호출 추가 + Flyway V5 | CI 배포 1회 후 현재 배포·최근 배포 표시 |
+| M4 (~10/30) | **P1-b: 운영 상태** | K1, K2, O1, I1~I3, I5 + Flyway V4 + 알림 규칙(13장 B-3, B-4) | 모니터링 화면이 실제 클러스터·Prometheus 데이터 표시, 테스트 알림이 장애로 등록 |
+| M4~M5 | 클라우드·환경 상태 (결정 시) | 12장 E1~E3 (P1), E4·E5 (P2) | 대시보드·모니터링에서 dev·prod 환경 상태 확인 |
+| M5 (~11/06) | P2 | G5 Webhook, 5장 API, X1~X3 소셜 로그인 + Flyway V6, I6 | PR Merge 시 업무 자동 `DONE`, GitHub·Google로 로그인 |
+| 여유 시 | P3 | A4·A5, G6~G8, C2, D2, I4, E6 | — |
 
 - M3~M4는 클러스터가 온프레미스(kubeadm)에서 AWS로 바뀌는 시기이므로, K8s·Prometheus 주소는 모두 환경변수로 받아 **환경이 바뀌어도 코드 변경 없이** 동작하게 합니다.
 - 각 묶음은 GitHub Issue로 등록하고 `role/backend`, `area/backend` 라벨과 해당 마일스톤을 붙입니다.
+
+---
+
+## 11. 화면 시안 대조 결과
+
+시안 6장에 보이는 값마다 어느 API·필드에서 오는지 대조했습니다. ✅ 기존 목록으로 충분, ➕ 이번에 추가.
+
+### 11.1 로그인
+| 시안 요소 | API·필드 | |
+|-----------|----------|---|
+| 이메일·비밀번호 로그인 | A2 | ✅ |
+| "로그인이 만료됐어요" 안내 | 9장 #1: 인증 실패 시 401 JSON | ✅ (M2 개선) |
+| GitHub로 계속하기, Google로 계속하기 | X1~X3 | ➕ |
+| 회원가입 링크 | A1 | ✅ |
+
+### 11.2 대시보드
+| 시안 요소 | API·필드 | |
+|-----------|----------|---|
+| "이지민님, 오늘 확인할 것" | A3 `name` | ✅ |
+| 마지막 수집 시각 | 각 응답의 `collectedAt` | ✅ |
+| "주의가 필요한 항목이 1건 있어요. api 응답 시간이 14:20부터 기준(1.0초)을 넘고 있습니다." | I1 `status=OPEN` 개수, `title`, `occurredAt`, `metric.threshold` | ➕ `metric` |
+| 내 작업: 제목, #이슈 번호, PR 상태 배지, 업무 상태 | T1 `assigneeId=나`, `issue`, `pullRequest.status` | ✅ |
+| 최근 배포: 이미지 태그, 시각, 성공·실패 | D1 `size=3` | ✅ |
+| 내 프로젝트: 이름, 설명, 멤버·소유자 | P2 `role` | ✅ |
+| 프로젝트 만들기 버튼 | P1 + G1 + L1 | ✅ |
+
+### 11.3 CI/CD
+| 시안 요소 | API·필드 | |
+|-----------|----------|---|
+| 현재 배포 "정상 실행 중" | D1 최신 항목 `health` | ➕ |
+| 이미지 태그, 리비전, 환경, 배포 시각 | D1 | ✅ |
+| 커밋 "7f3c2a1 로그인 만료 처리 추가" | D1 `commitMessage` | ➕ |
+| 저장소 연결 GitHub "연결됨", GitLab "매핑됨" | G2, L2 | ✅ |
+| 진행 중 파이프라인 #318: 5단계, 단계별 소요 시간, 커밋·브랜치·시작 시각, "배포 중" | C1 `size=1`의 `stages[].startedAt/finishedAt`, `commitMessage` | ✅ |
+| 파이프라인 이력: 번호, 브랜치, 커밋, 상태, "실패 (Test)", 시작, 소요 시간, "총 318건" | C1 `stages`(항상 포함), `totalCount` | ➕ 항상 `stages` |
+| 배포 이력: 리비전, 태그, 커밋, 환경, 상태, 시각, "총 14건" | D1 `totalCount` | ✅ |
+| 배포 이력이 실제로 쌓이는 경로 | D3 배포 기록 Webhook | ➕ |
+
+### 11.4 프로젝트 만들기
+| 시안 요소 | API·필드 | |
+|-----------|----------|---|
+| 이름, 설명 | P1 | ✅ |
+| GitHub 저장소 주소, GitLab 프로젝트 경로 ("나중에 연결해도 돼요") | G1, L1 (선택 입력, 생성 후 이어서 호출) | ✅ |
+
+### 11.5 작업 보드
+| 시안 요소 | API·필드 | |
+|-----------|----------|---|
+| "전체 24개", 칸별 "할 일 6 / 진행 중 5 / 완료 13" | T1 `totalCount`, `statusCounts` | ➕ `statusCounts` |
+| 제목 검색, 상태 칩, 담당자 필터, 최근 수정순 | T1 `keyword`, `status`, `assigneeId`, `sort` | ✅ |
+| 카드: 제목, #이슈, PR 배지(리뷰 중·열림·머지됨), 담당자 | T2 `issue`, `pullRequest`, `assigneeName` | ✅ |
+| 상세 패널: 설명, 담당자, GitHub 이슈, Pull Request "GitHub에서 보기" | T2 `description`, `issue.url`, `pullRequest.url` | ✅ |
+| "24개 중 1-12", 페이지 이동 | T1 `page`, `size=12`, `totalCount` | ✅ |
+| GitHub 이슈 가져오기, 작업 추가, 수정 | G3, G4, T3, T4~T6 | ✅ |
+
+### 11.6 모니터링
+| 시안 요소 | API·필드 | |
+|-----------|----------|---|
+| 1시간·6시간·24시간 | O1 `range` | ✅ |
+| 열린 장애 "1건 확인 필요" | I1 `status=OPEN` 개수 | ✅ |
+| 경고·긴급 배지, 제목 | I1 `severity`, `title` | ✅ |
+| "p95 1.8초 (기준 1.0초), 14:20부터 12분째, 출처 Alertmanager" | I1 `summary`, `metric`, `occurredAt`, `source` | ➕ `summary`, `metric` |
+| "13:05부터, 현재 안정화됨", 담당자 김민호, "확인함" | I1 `firing=false`, `assigneeId`, `status=ACKNOWLEDGED` | ➕ `firing` |
+| 확인, 담당자 지정 버튼 | I2, I3 | ✅ |
+| HTTP 요청 수(1시간) 18,420, 분당 평균 307 | O1 `httpRequestCount` (분당 평균은 Frontend 계산) | ✅ |
+| 오류율 0.6%, 평균 응답 시간 1.5초, 레플리카 3/3 "모두 준비됨" | O1 `errorRate`, `avgResponseTimeMs`, `replicas` | ✅ |
+| 추이: 오류율, 응답 시간, CPU·메모리 | O1 `series` | ✅ |
+| 배포 상태 표: 목표·사용 가능·준비됨·최신 버전 | K1 | ✅ |
+| 파드 표: 이름, 상태, 준비 1/1, 재시작, 생성, 이미지 | K2 | ✅ |
+
+> 장애 시안의 "p95 1.8초"는 **p95 응답 시간**이고, 요약 카드의 "평균 응답 시간 1.5초"는 **평균**입니다. 두 값은 다른 지표이므로 알림 규칙은 p95로, 요약 카드는 평균으로 계산합니다(6.3, 13장 B-3).
+
+---
+
+## 12. 클라우드·환경 상태 API (제안)
+
+DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한 곳에서 확인"**(로그인 시안 문구)입니다. 현재 시안은 **앱 단위**(배포, 파드, 앱 지표)까지 보여 주고, 앱을 받치는 **인프라 단위**(노드, 오토스케일, DB, 로드밸런서)와 **환경 구분**(온프레미스 dev / AWS prod)은 없습니다. 3차 커리큘럼(온프레미스 → AWS → 시나리오 검증)과 직접 맞물리는 부분이라 아래 API를 제안합니다. **화면이 정해지면** 구현 목록에 확정합니다([8장](#8-결정이-필요한-항목) #11).
+
+| # | API | 내용 | 데이터 출처 | 우선순위 |
+|---|-----|------|-------------|----------|
+| E1 | `GET /api/projects/{projectId}/environments` | 환경 목록과 환경별 요약: 상태(정상·경고·장애), 현재 배포 버전, 레플리카, 열린 장애 수 | D1, K1, I1을 환경별로 묶음 | P1 |
+| E2 | `GET /api/projects/{projectId}/k8s/nodes?env=` | 노드 이름, 역할, Ready 여부, CPU·메모리 사용률, kubelet 버전 | kube-state-metrics, node-exporter (2차에 이미 수집 중) | P1 |
+| E3 | `GET /api/projects/{projectId}/k8s/hpa?env=` | HPA 현재·목표·최소·최대 레플리카, 현재·목표 CPU | kube-state-metrics `kube_horizontalpodautoscaler_*` | P1 |
+| E4 | `GET /api/projects/{projectId}/cloud/database?env=` | DB 상태, CPU, 연결 수, 남은 저장 공간, 최근 백업(스냅샷) 시각 | AWS RDS API + CloudWatch / 온프렘은 postgres_exporter | P2 |
+| E5 | `GET /api/projects/{projectId}/cloud/load-balancer?env=` | 대상 정상·비정상 수, 5xx 수, 응답 시간 | AWS ELB API + CloudWatch / 온프렘은 Ingress Controller 지표 | P2 |
+| E6 | `GET /api/projects/{projectId}/cloud/cost` | 이번 달 비용, 예산 대비 비율 | AWS Cost Explorer, Budgets | P3 |
+
+**E1 응답 예시 (설계안)**
+```json
+[
+  {
+    "name": "dev",
+    "label": "온프레미스 (kubeadm)",
+    "health": "HEALTHY",
+    "currentImageTag": "v0.9.4-a41e9d7",
+    "replicas": { "ready": 2, "desired": 2 },
+    "openIncidents": 0,
+    "collectedAt": "2026-10-14T14:32:08+09:00"
+  },
+  {
+    "name": "production",
+    "label": "AWS",
+    "health": "DEGRADED",
+    "currentImageTag": "v0.9.3-7f3c2a1",
+    "replicas": { "ready": 3, "desired": 3 },
+    "openIncidents": 1,
+    "collectedAt": "2026-10-14T14:32:08+09:00"
+  }
+]
+```
+
+**E2·E3 PromQL**
+| 값 | PromQL |
+|----|--------|
+| 노드 Ready | `kube_node_status_condition{condition="Ready",status="true"}` |
+| 노드 CPU % | `100 - avg by (instance)(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100` |
+| 노드 메모리 % | `100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)` |
+| HPA 현재·목표 | `kube_horizontalpodautoscaler_status_current_replicas`, `..._status_desired_replicas`, `..._spec_min_replicas`, `..._spec_max_replicas` |
+
+**환경을 여러 개 보는 방법**
+- Backend 설정에 환경 목록을 둡니다: `devflow.environments[0].name=dev`, `.prometheus-url=...`, `.k8s-api-url=...` (토큰은 Secret).
+- K1, K2, O1에도 선택 파라미터 `env`를 추가합니다(없으면 Backend가 떠 있는 환경). **기존 Frontend 호출은 그대로 동작**합니다.
+- prod(AWS)의 DevFlow가 dev(온프레미스) Prometheus를 조회하려면 네트워크 경로(VPN, 공개 주소 + 인증)가 필요합니다. 연결이 어렵다면 각 환경 Prometheus의 요약 값을 CI나 Prometheus remote write로 한쪽에 모으는 방식도 검토합니다(인프라 담당과 결정).
+- E4·E5·E6은 AWS SDK를 쓰므로 Backend에 **읽기 전용 IAM 역할**(EKS면 IRSA, EC2면 인스턴스 프로파일)이 필요합니다. 권한: `rds:DescribeDBInstances`, `rds:DescribeDBSnapshots`, `elasticloadbalancing:DescribeTargetHealth`, `cloudwatch:GetMetricData`, `ce:GetCostAndUsage`.
+
+---
+
+## 13. Backend 추가 개발 항목 (API 외)
+
+API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이터, 테스트 항목입니다.
+
+### A. 구조
+| # | 항목 | 내용 | 시점 |
+|---|------|------|------|
+| A-1 | 패키지 구조 | 기존 `auth`, `user`, `project`, `member`, `task`에 `integration`(github, gitlab), `cicd`, `deployment`, `kubernetes`, `monitoring`, `incident`, `webhook`, `oauth`, `environment` 추가. 외부 호출은 `integration.*.client`에만 둠 | M3 |
+| A-2 | 권한 검사 공통화 | `ProjectAuthorizationService`(`requireMember`, `requireOwner`, `requireTaskEditor`)로 서비스마다 흩어진 팀원·OWNER 확인을 모음 (Issue #147 4-3) | M3 |
+| A-3 | 시간 타입 | 3차 신규 응답 DTO는 `OffsetDateTime`(+09:00) 사용 (2.3) | M3 |
+
+### B. 외부 연동·수집
+| # | 항목 | 내용 | 시점 |
+|---|------|------|------|
+| B-1 | 외부 클라이언트 | `GithubClient`, `GitlabClient`, `KubernetesClient`(Fabric8 또는 공식 Java Client), `PrometheusClient`, (E4~E6) `AwsClient`. Spring `RestClient` + 연결 2초·응답 3초 타임아웃 | M3~M4 |
+| B-2 | 장애 격리·캐시 | Resilience4j CircuitBreaker(연속 실패 시 30초 차단 후 502), Caffeine 캐시(파이프라인 15초, K8s 10초, 모니터링 30초, 이슈 60초). `collectedAt`은 캐시에 저장된 시각 | M3~M4 |
+| B-3 | 알림 규칙 (인프라와 협업) | Prometheus 알림 규칙에 DevFlow용 라벨·주석 추가: `labels.devflow_project_id`, `labels.severity`, `annotations.summary`, `annotations.description`, `annotations.current_value`, `annotations.threshold`, `annotations.unit`. 시안 기준 규칙 예: p95 응답 시간 > 1.0초 5분 지속(WARNING), 파드 재시작 15분 내 3회 이상(CRITICAL), 오류율 > 5%(CRITICAL), 레플리카 준비 < 목표(WARNING) | M4 |
+| B-4 | Alertmanager 연결 (인프라와 협업) | Alertmanager `receivers`에 webhook(`http://backend.devflow.svc:8080/api/webhooks/alertmanager`) 추가, `send_resolved: true` | M4 |
+| B-5 | 배포 기록 단계 (CI와 협업) | CI 배포 작업 마지막에 D3 호출 추가 (`curl -H "Authorization: Bearer $DEPLOY_WEBHOOK_TOKEN" ...`). GitLab·GitHub Actions 어느 쪽이든 같은 요청 | M3~M4 |
+| B-6 | 장애 자동 해결 스케줄러 | `@Scheduled`(1분)로 `ACKNOWLEDGED`이면서 `firing=false` 30분 지난 장애를 `RESOLVED` 처리 | M4 |
+| B-7 | GitHub Webhook 처리 | 서명 검증, 중복 방지, 이벤트별 처리(G5)를 `@Async`로 분리해 GitHub에 빠르게 202 응답 | M5 |
+
+### C. 보안·권한
+| # | 항목 | 내용 | 시점 |
+|---|------|------|------|
+| C-1 | 인증 응답 | `AuthenticationEntryPoint`로 401 JSON, `AccessDeniedHandler`로 403 JSON (9장 #1) | M2 |
+| C-2 | CORS·정상 종료 | 프론트 주소 기준 CORS, `server.shutdown: graceful` + `spring.lifecycle.timeout-per-shutdown-phase: 20s` | M2 |
+| C-3 | Webhook 경로 보호 | `/api/webhooks/**`는 JWT 대신 서명·공유 토큰으로 인증. Alertmanager·배포 Webhook은 Ingress에서 외부 노출 차단 | M4 |
+| C-4 | Kubernetes 권한 | Backend용 ServiceAccount `backend` + Role(`pods`, `deployments`, `replicasets`, `horizontalpodautoscalers`의 `get`, `list`) + RoleBinding. 기존 `k8s/rbac/`의 GitLab 배포용 Role과 분리 | M4 |
+| C-5 | 비밀값 | 2.5·9장 #5 환경 변수 + `DEPLOY_WEBHOOK_TOKEN`, `GITHUB_OAUTH_*`, `GOOGLE_OAUTH_*`, `FRONTEND_BASE_URL`. 모두 Kubernetes Secret, 저장소에는 `*.example`만 | M3~M5 |
+| C-6 | JWT 기본값 제거 | dev·prod 프로필에서 `JWT_SECRET` 기본값 없이 필수 값으로 | M2 |
+| C-7 | 소셜 로그인 | Spring Security OAuth2 Client 설정, 성공 핸들러(1회용 코드 발급), 1회용 코드 저장(메모리 캐시, 1분) | M5 |
+
+### D. 데이터 (Flyway 마이그레이션)
+| 버전 | 내용 | 관련 API |
+|------|------|----------|
+| V1 | 현재 스키마 기준선 | — |
+| V2 | 조회 인덱스 (`tasks(project_id, status)` 등) | T1 |
+| V3 | `project_integrations`, `external_task_links`, `webhook_deliveries` | G1~G5, L1~L3, T2 |
+| V4 | `incidents` (+ `summary`, `metric_*`, `firing`) | I1~I6 |
+| V5 | `deployments` | D1, D3 |
+| V6 | `user_identities`, `users.password` NULL 허용 | X1~X3 |
+| V7 | `refresh_tokens` (P3) | A4, A5 |
+
+테이블 상세는 [ERD](ERD) 4장을 따릅니다.
+
+### E. 테스트·품질
+| # | 항목 | 내용 | 시점 |
+|---|------|------|------|
+| E-1 | 통합 테스트 | Testcontainers PostgreSQL로 Repository·Service 테스트, CI 테스트 통과를 머지 조건으로 (마일스톤 M3 BE3) | M3 |
+| E-2 | 외부 API 테스트 | WireMock으로 GitHub·GitLab·Prometheus 응답과 장애(타임아웃, 500)를 흉내 내 502/504 처리 확인 | M3~M4 |
+| E-3 | API 테스트 | 기존 Postman 컬렉션에 3차 API 추가, CI에서 Newman으로 실행 (Issue #147 4-13) | M4 |
+| E-4 | N+1 방지 | 업무 목록에서 담당자·이슈 링크를 `fetch join` 또는 `@EntityGraph`로 한 번에 조회, 페이지 쿼리 수 확인 | M3 |
+| E-5 | Backend 자체 지표 | 외부 호출 시간·실패 수를 Micrometer 지표(`devflow_external_api_seconds`)로 노출해 Grafana에서 확인 | M4 |
+| E-6 | 성능 측정 | k6로 업무 목록·모니터링 API 측정, 캐시 적용 전후 비교 (마일스톤 M6 BE6) | M6 |
 
 ---
 
@@ -580,4 +849,5 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-14 | 화면 시안 6장 대조: 업무 상태별 건수, 배포 커밋 메시지·실행 상태, 장애 상세 수치·안정화 여부, 소셜 로그인, 장애 해결, 배포 기록 Webhook 추가. 클라우드·환경 상태 API 제안(12장)과 API 외 개발 항목(13장) 추가 | @alberione1110 |
 | 2026-10-14 | 최초 작성: Frontend 3차 구현(PR #13) 호출 코드·타입·목 응답을 기준으로 Backend 구현 API 전체 정리 | @alberione1110 |
