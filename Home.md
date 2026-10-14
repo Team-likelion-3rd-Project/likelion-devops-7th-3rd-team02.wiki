@@ -11,6 +11,7 @@
 - **[UI Screens](UI-Screens)** — 주요 화면 스크린샷
 
 ### 아키텍처 & 설계
+- **[ON1 온프레미스 설계](https://github.com/Team-likelion-3rd-Project/likelion-devops-7th-3rd-team02/wiki/ON1%E2%80%90Onprem%E2%80%90Design)** — VM·네트워크·Argo CD·Redis·백업·롤백 설계
 - **[System Architecture](System-Architecture)** — 전체 구조(온프레미스 → 클라우드 → IaC), 실측 검증 결과
 - **[ERD](ERD)** — DB 스키마
 - **[API Specification](API-Specification)** — API 엔드포인트 명세
