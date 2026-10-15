@@ -409,15 +409,17 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 
 | 버전 | 내용 | 시점 |
 |------|------|------|
-| V1 | 현재 스키마 기준선: `users`, `projects`, `project_members`, `tasks` + UNIQUE 제약 2개 | M3 |
-| V2 | 조회 인덱스 추가: `project_members(user_id)`, `tasks(project_id, created_at)`, `tasks(project_id, status)`, `tasks(project_id, assignee_id)` | M3 |
-| V3 | `project_integrations`, `external_task_links`, `webhook_deliveries` | GitHub·GitLab 연동 구현 시 |
-| V4 | `incidents` (요약·지표·`firing` 컬럼 포함) | 장애 기능 구현 시 (M4) |
-| V5 | `deployments` | 배포 기록 Webhook 구현 시 (M3~M4) |
-| V6 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | 소셜 로그인 구현 시 (M5) |
-| V7 | `refresh_tokens` | P3 인증 개선 시 |
+| V1 | 현재 스키마 기준선: `users`, `projects`, `project_members`, `tasks` + UNIQUE·CHECK 제약 | ✅ PR #19 |
+| V2 | 조회 인덱스: `project_members(user_id)`, `tasks(project_id, updated_at)`, `tasks(project_id, created_at)`, `tasks(project_id, status)`, `tasks(project_id, assignee_id)` | ✅ PR #19 |
+| V3 | `deployments` (+ `image_digest`) | BE-B (10/16) |
+| V4 | `incidents` (+ `firing_ended_at`, 해결 전 같은 알림 부분 UNIQUE) | BE-B (10/16) |
+| V5 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | BE-D 소셜 로그인 (10/18) |
+| — | ~~`project_integrations`, `external_task_links`, `webhook_deliveries`~~ | ⛔ GitHub 저장소 연동(G1~G3) 범위 제외 (2026-10-14) |
+| — | `refresh_tokens` | P3, 이번 범위 아님 |
 
-- Flyway 도입 후 `local` 프로필도 `ddl-auto: validate`로 바꿔 모든 환경이 같은 방식으로 스키마를 만듭니다.
+> 2026-10-15: 저장소 연동 테이블을 만들지 않기로 해서 번호를 당겼습니다(V3 배포, V4 장애, V5 소셜 로그인). Flyway는 번호 순서대로 적용하므로 이미 적용된 번호 사이에 새 번호를 끼워 넣지 않습니다.
+
+- Flyway 도입 후 `local` 프로필도 `ddl-auto: validate`로 바꿔 모든 환경이 같은 방식으로 스키마를 만듭니다. (✅ PR #19)
 - 기존 dev DB에는 `baselineOnMigrate`로 V1을 기준선으로 등록합니다.
 - 하위 호환 원칙(마일스톤 M5 BE5): 컬럼 삭제·이름 변경은 "추가 → 코드 전환 → 삭제" 두 단계 배포로 나눠 롤링 배포 중 오류를 막습니다.
 
