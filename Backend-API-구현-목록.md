@@ -15,6 +15,28 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 
 ---
 
+## 구현 현황 (2026-10-15)
+
+| 묶음 | API | 상태 |
+|------|-----|------|
+| M2 공통 | 401/403 JSON, 400/405/500, CORS, graceful shutdown | ✅ PR #15 |
+| BE-A | P1~P3 `role`, T1 검색·필터·정렬·페이지, T2·T3 이슈·PR 필드(null), T4 업무 수정, Flyway V1·V2 | ✅ PR #19 |
+| BE-B | D1 배포 이력, D3 배포 기록 Webhook, I1~I3·I6·I7 장애, I5 Alertmanager, 자동 해결, Flyway V3·V4 | ✅ PR #23 |
+| BE-C | K1·K2, O1, E1~E3, C1 파이프라인(GitHub Actions), G1·G2 저장소 연결, L2(항상 null), D1 `health`, 외부 조회 캐시, Flyway V5 | ✅ PR #24 |
+| BE-D | X1~X3 소셜 로그인(Google·GitHub), Flyway V6 | ⏳ 10/16~ |
+| BE-E | E4 RDS, E5 로드밸런서 (AWS SDK, 읽기 전용) | ⏳ 10/19 |
+
+**범위 결정 (2026-10-14~15)**
+
+| 결정 | 이유 |
+|------|------|
+| ⛔ E6 비용 조회 제외 | Cost Explorer 최대 24시간 지연(현재 상태 화면과 맞지 않음), 호출당 요금, 프로젝트별 분리에 전 리소스 태깅 선행 필요, `ce:*` 권한이 최소 권한과 충돌 → 발표에서 Cost Explorer·태깅 전략으로 설명 |
+| ⛔ G3~G5 이슈·PR 연동 제외 | 3차 차별점(배포·운영 상태)과 거리, Webhook 서명·동기화 등 보안·구현 부담, 일정. 업무의 `issue`·`pullRequest`는 `null`로 형식만 유지 |
+| ✅ G1·G2 저장소 연결은 최소 구현 | C1이 GitHub Actions를 조회하려면 저장소가 필요. `owner/repo`만 저장, 토큰은 서버 공용 `GITHUB_TOKEN` |
+| ✅ C1 = GitHub Actions, L1 없음 | 3차 M3 CI 기준. Job 이름 키워드로 BUILD·TEST·IMAGE·VERIFY·DEPLOY 배정. L2는 화면이 깨지지 않게 항상 `null` |
+| ✅ K1·K2·E2·E3는 Prometheus 경유 | Kubernetes API 대신 kube-state-metrics·node-exporter 지표 조회 → Backend에 클러스터 조회 권한(ServiceAccount Role) 불필요, 환경마다 Prometheus 주소 하나로 처리. 스크레이프 주기(약 30초)만큼 늦을 수 있어 `collectedAt`으로 표시 |
+| ✅ 장애에 `environment` 추가 | E1 환경별 열린 장애 수·health 판정 |
+
 ## 0. 요약
 
 | 구분 | 개수 | 내용 |
@@ -434,8 +456,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 
 - `status`: Pod phase(`Running`, `Pending`, `Succeeded`, `Failed`, `Unknown`). 컨테이너가 `CrashLoopBackOff` 등으로 대기 중이면 그 사유를 그대로 표시
 - `restartCount`: 컨테이너 재시작 횟수 합계, `image`: 첫 번째 컨테이너 이미지의 `이름:태그`(레지스트리 경로 제외)
-- K1·K2 공통: 네임스페이스는 환경변수 `K8S_NAMESPACE`(기본 `devflow`). Backend Pod의 ServiceAccount에 **해당 네임스페이스의 `pods`, `deployments` 조회(`get`, `list`) 권한만** 부여합니다. 10초 캐시.
-- 구현: Fabric8 또는 공식 Kubernetes Java Client (클러스터 안에서는 ServiceAccount 토큰으로 자동 인증)
+- K1·K2 공통: 네임스페이스는 환경변수 `K8S_NAMESPACE`(기본 `devflow`). 10초 캐시. 선택 파라미터 `env`(12.1).
+- **구현(PR #24, 변경)**: Kubernetes API 대신 **Prometheus의 kube-state-metrics 지표**로 조회합니다. K1 = `kube_deployment_spec_replicas`, `kube_deployment_status_replicas_{available,ready,updated}` / K2 = `kube_pod_status_phase`, `kube_pod_container_{info,status_ready,status_restarts_total,status_waiting_reason}`, `kube_pod_created`. Backend ServiceAccount 조회 Role은 필요 없습니다.
 
 ### O1. 모니터링 요약·추이 — P1
 `GET /api/projects/{projectId}/monitoring/summary?range=1h` (`range`: `1h` / `6h` / `24h`, 기본 `1h`)
@@ -952,10 +974,10 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 ### B. 외부 연동·수집
 | # | 항목 | 내용 | 시점 |
 |---|------|------|------|
-| B-1 | 외부 클라이언트 | `GithubClient`, `GitlabClient`, `KubernetesClient`(Fabric8 또는 공식 Java Client), `PrometheusClient`, (E4~E6) `AwsClient`. Spring `RestClient` + 연결 2초·응답 3초 타임아웃 | M3~M4 |
+| B-1 | 외부 클라이언트 | ✅ PR #24: `GithubClient`, `PrometheusClient`(K8s 상태 포함). Spring `RestClient` + 연결 2초·응답 5초 타임아웃, 실패 502/504. 캐시 `CACHE_TYPE=memory\|redis`(Redis 장애 시 캐시 없이 조회). GitLab·Kubernetes 클라이언트는 만들지 않음. (E4·E5) `AwsClient`는 BE-E | M3 |
 | B-2 | 장애 격리·캐시 | Resilience4j CircuitBreaker(연속 실패 시 30초 차단 후 502), Caffeine 캐시(파이프라인 15초, K8s 10초, 모니터링 30초, 이슈 60초). `collectedAt`은 캐시에 저장된 시각 | M3~M4 |
 | B-3 | 알림 규칙 (인프라와 협업) | Prometheus 알림 규칙에 DevFlow용 라벨·주석 추가: `labels.devflow_project_id`, `labels.severity`, `annotations.summary`, `annotations.description`, `annotations.current_value`, `annotations.threshold`, `annotations.unit`. 시안 기준 규칙 예: p95 응답 시간 > 1.0초 5분 지속(WARNING), 파드 재시작 15분 내 3회 이상(CRITICAL), 오류율 > 5%(CRITICAL), 레플리카 준비 < 목표(WARNING) | M4 |
-| B-4 | Alertmanager 연결 (인프라와 협업) | Alertmanager `receivers`에 webhook(`http://backend.devflow.svc:8080/api/webhooks/alertmanager`) 추가, `send_resolved: true` | M4 |
+| B-4 | Alertmanager 연결 (인프라와 협업) | Alertmanager `receivers`에 webhook(`http://backend-service.devflow.svc.cluster.local:8080/api/webhooks/alertmanager`) 추가, `send_resolved: true`, `http_config.authorization`(Bearer `ALERTMANAGER_WEBHOOK_TOKEN`) | M4 |
 | B-5 | 배포 기록 단계 (CI와 협업) | CI 배포 작업 마지막에 D3 호출 추가 (`curl -H "Authorization: Bearer $DEPLOY_WEBHOOK_TOKEN" ...`). GitLab·GitHub Actions 어느 쪽이든 같은 요청 | M3~M4 |
 | B-6 | 장애 자동 해결 스케줄러 | `@Scheduled`(1분)로 `ACKNOWLEDGED`이면서 `firing=false` 30분 지난 장애를 `RESOLVED` 처리 | M4 |
 | B-7 | GitHub Webhook 처리 | 서명 검증, 중복 방지, 이벤트별 처리(G5)를 `@Async`로 분리해 GitHub에 빠르게 202 응답 | M5 |
@@ -966,7 +988,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 | C-1 | 인증 응답 | `AuthenticationEntryPoint`로 401 JSON(`UNAUTHORIZED`), `AccessDeniedHandler`로 403 JSON (9장 #1) | M2 — PR 진행 중 |
 | C-2 | CORS·정상 종료 | 프론트 주소 기준 CORS, `server.shutdown: graceful` + `spring.lifecycle.timeout-per-shutdown-phase: 20s` | M2 |
 | C-3 | Webhook 경로 보호 | `/api/webhooks/**`는 JWT 대신 서명·공유 토큰으로 인증. Alertmanager·배포 Webhook은 Ingress에서 외부 노출 차단 | M4 |
-| C-4 | Kubernetes 권한 | Backend용 ServiceAccount `backend` + Role(`pods`, `deployments`, `replicasets`, `horizontalpodautoscalers`의 `get`, `list`) + RoleBinding. 기존 `k8s/rbac/`의 GitLab 배포용 Role과 분리 | M4 |
+| C-4 | ~~Kubernetes 권한~~ | ⛔ 필요 없음 (2026-10-15): 클러스터 상태를 Prometheus로 조회하도록 바꿈 | — |
 | C-5 | 비밀값 | 2.5·9장 #5 환경 변수 + `DEPLOY_WEBHOOK_TOKEN`, `GITHUB_OAUTH_*`, `GOOGLE_OAUTH_*`, `FRONTEND_BASE_URL`. 모두 Kubernetes Secret, 저장소에는 `*.example`만 | M3~M5 |
 | C-6 | JWT 기본값 제거 | dev·prod 프로필에서 `JWT_SECRET` 기본값 없이 필수 값으로 | M2 |
 | C-7 | 소셜 로그인 | Spring Security OAuth2 Client, 쿠키 기반 `AuthorizationRequestRepository`(세션 미사용), 성공·실패 핸들러(1회용 code·`?error=` 리다이렉트), 1회용 code DB 저장(60초, 1회), 환경별 OAuth App·`FRONTEND_BASE_URL` | M5 |
@@ -1000,6 +1022,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-15 | 구현 현황·범위 결정 표 추가(BE-A~C 완료, PR #19·#23·#24). K1·K2 출처를 Kubernetes API → Prometheus(kube-state-metrics)로 변경, C-4 권한 불필요, Alertmanager 주소를 실제 Service(`backend-service`)로 수정, B-1 클라이언트 구성 반영 | @alberione1110 |
 | 2026-10-15 | FE 요청 반영: 장애 객체에 `projectId`·`projectName` 추가, I7 내 전체 프로젝트 장애 조회 추가(`openCount`, 쉼표 `status`), I2 중복 확인은 200으로 변경 | @alberione1110 |
 | 2026-10-14 | FE 2차 확인 반영: E1~E3 응답 형식 확정(health 값 공유 + `UNKNOWN`, `reason`, 미수집·미배포 환경 처리, `env` 규칙, `collectedAt`), 업무 목록 `totalCount`·`page` 기준, 파이프라인 `commitMessage` 포함, 응답 시간 필드명 확인 | @alberione1110 |
 | 2026-10-14 | FE 확인 반영: 7장 1~6번·권한 정책·업무 목록 형식 확정. 소셜 로그인 콜백 규칙(실패 형식, 같은 이메일 자동 연결, 1회용 code 60초·DB 저장, 환경별 주소) 확정. 장애 해결 버튼·자동 해결 규칙 확정 | @alberione1110 |

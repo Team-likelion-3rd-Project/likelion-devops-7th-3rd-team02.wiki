@@ -259,8 +259,10 @@ JPA `cascade` 대신 **서비스에서 한 트랜잭션 안에 명시적으로 �
 
 ## 4. 3차 추가 테이블 (설계안)
 
-### 4.1 테이블: `project_integrations` 🟠
-프로젝트와 GitHub 저장소, GitLab 프로젝트 연결 정보입니다. (API 명세 8.1, 8.3)
+### 4.1 테이블: `project_integrations` ✅ (V5, 최소 형태)
+프로젝트와 GitHub 저장소 연결 정보입니다. (Backend-API-구현-목록 G1·G2, C1)
+
+> **구현(PR #24)**: `id`, `project_id`, `provider`(`GITHUB`만, CHECK), `external_path` varchar(200)(`owner/repo`), `created_at`, `updated_at`, UNIQUE(`project_id`, `provider`). 아래 설계안의 `external_id`, `web_url`, GitLab 행은 만들지 않았습니다(3차 CI는 GitHub Actions). 아래 표는 처음 설계안입니다.
 
 | 컬럼 | 타입 | 비고 |
 |------|------|------|
@@ -311,6 +313,8 @@ Alertmanager 알림으로 만들어지는 장애 기록입니다. (API 명세 8.
 | metric_threshold | double precision | NULL, 기준 값 |
 | metric_unit | varchar(20) | NULL, 예: `s`, `%`, `count` |
 | firing | boolean | NOT NULL, Alertmanager가 아직 알림 중이면 true (시안 "현재 안정화됨" = false) |
+| firing_ended_at | timestamp(6) | NULL, 알림이 풀린 시각 (자동 해결 기준) ✅ V4 |
+| environment | varchar(30) | NULL, 장애가 난 환경 `dev`/`production` (Alertmanager `devflow_env` 라벨, 없으면 Backend 현재 환경) ✅ V5 |
 | occurred_at | timestamp(6) | NOT NULL, 알림 발생 시각 |
 | acknowledged_at | timestamp(6) | NULL |
 | resolved_at | timestamp(6) | NULL |
@@ -345,6 +349,7 @@ CI 배포 단계가 보낸 배포 기록입니다. ([Backend API 구현 목록](
 | commit_sha | varchar(40) | NOT NULL |
 | commit_message | varchar(300) | NULL, 커밋 제목 한 줄 |
 | image_tag | varchar(100) | NOT NULL |
+| image_digest | varchar(100) | NULL, GitOps 배포(ON1)에서 기록하는 이미지 digest ✅ V3 |
 | revision | integer | NULL, Kubernetes Deployment 리비전 |
 | status | varchar(20) | NOT NULL, `IN_PROGRESS` / `SUCCESS` / `FAILED` |
 | pipeline_id | bigint | NULL, CI 파이프라인 번호 |
@@ -411,13 +416,14 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 |------|------|------|
 | V1 | 현재 스키마 기준선: `users`, `projects`, `project_members`, `tasks` + UNIQUE·CHECK 제약 | ✅ PR #19 |
 | V2 | 조회 인덱스: `project_members(user_id)`, `tasks(project_id, updated_at)`, `tasks(project_id, created_at)`, `tasks(project_id, status)`, `tasks(project_id, assignee_id)` | ✅ PR #19 |
-| V3 | `deployments` (+ `image_digest`) | BE-B (10/16) |
-| V4 | `incidents` (+ `firing_ended_at`, 해결 전 같은 알림 부분 UNIQUE) | BE-B (10/16) |
-| V5 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | BE-D 소셜 로그인 (10/18) |
-| — | ~~`project_integrations`, `external_task_links`, `webhook_deliveries`~~ | ⛔ GitHub 저장소 연동(G1~G3) 범위 제외 (2026-10-14) |
+| V3 | `deployments` (+ `image_digest`) | ✅ PR #23 |
+| V4 | `incidents` (+ `firing_ended_at`, 해결 전 같은 알림 부분 UNIQUE) | ✅ PR #23 |
+| V5 | `incidents.environment` + `project_integrations`(GITHUB만, 토큰 없음) | ✅ PR #24 |
+| V6 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | BE-D 소셜 로그인 (10/16~) |
+| — | ~~`external_task_links`, `webhook_deliveries`~~ | ⛔ GitHub 이슈·PR 연동(G3~G5) 범위 제외 (2026-10-14) |
 | — | `refresh_tokens` | P3, 이번 범위 아님 |
 
-> 2026-10-15: 저장소 연동 테이블을 만들지 않기로 해서 번호를 당겼습니다(V3 배포, V4 장애, V5 소셜 로그인). Flyway는 번호 순서대로 적용하므로 이미 적용된 번호 사이에 새 번호를 끼워 넣지 않습니다.
+> 2026-10-15: 이슈·PR 연동 테이블을 만들지 않기로 해서 번호를 당겼습니다(V3 배포, V4 장애). 파이프라인(C1)이 GitHub Actions를 조회하려면 저장소를 알아야 해서 `project_integrations`는 최소 형태로 V5에 넣었고, 소셜 로그인은 V6입니다. Flyway는 번호 순서대로 적용하므로 이미 적용된 번호 사이에 새 번호를 끼워 넣지 않습니다.
 
 - Flyway 도입 후 `local` 프로필도 `ddl-auto: validate`로 바꿔 모든 환경이 같은 방식으로 스키마를 만듭니다. (✅ PR #19)
 - 기존 dev DB에는 `baselineOnMigrate`로 V1을 기준선으로 등록합니다.
