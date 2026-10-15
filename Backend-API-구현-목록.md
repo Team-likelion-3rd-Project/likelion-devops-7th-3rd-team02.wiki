@@ -21,7 +21,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 |------|------|------|
 | ✅ 구현 완료, 그대로 사용 | 8 | 회원가입, 로그인, 내 정보, 팀원 등록·목록, 업무 상태·담당자 변경(응답 업무 객체에 이슈·PR 필드만 추가), 헬스체크 |
 | 🔧 구현됨, 변경 필요 | 6 | 프로젝트 생성·목록·상세(`role` 추가), 업무 목록(검색·필터·페이지 + 응답 형식), 업무 생성·상세(이슈·PR 필드) |
-| 🆕 신규, Frontend가 호출 | 15 | 업무 수정, GitHub 연동 4, GitLab 연동 2, 파이프라인, 배포, K8s 2, 모니터링, 장애 3 |
+| 🆕 신규, Frontend가 호출 | 16 | 업무 수정, GitHub 연동 4, GitLab 연동 2, 파이프라인, 배포, K8s 2, 모니터링, 장애 4(I7 전체 장애 포함) |
 | 🆕 신규, Backend 전용 | 3 | GitHub Webhook, Alertmanager Webhook, 배포 기록 Webhook(CI → DevFlow) |
 | 🆕 신규, 시안 대조로 추가 | 4 | GitHub 로그인, Google 로그인, 소셜 로그인 토큰 교환, 장애 해결 처리 |
 | 💡 제안, 화면 미정 | 6 | 환경 요약, 노드, HPA, DB, 로드밸런서, 비용 ([12장](#12-클라우드환경-상태-api-제안)) |
@@ -88,6 +88,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | I4 | 장애 상세 | GET | `/api/projects/{projectId}/incidents/{incidentId}` | — | P3 | ⏸ |
 | I5 | Alertmanager Webhook | POST | `/api/webhooks/alertmanager` | — (Alertmanager가 호출) | P1 | 🆕 |
 | I6 | 장애 해결 처리 | PATCH | `/api/projects/{projectId}/incidents/{incidentId}/resolve` | 모니터링 화면 (버튼 추가 필요) | P2 | 🆕 시안 |
+| I7 | 내 전체 프로젝트 장애 | GET | `/api/users/me/incidents` | 사이드바 "전체 장애" 배지, 전체 장애 화면(`/incidents`) | P1 | 🆕 FE 요청 |
 | D3 | 배포 기록 Webhook | POST | `/api/webhooks/deployments` | — (CI 배포 단계가 호출) | P1 | 🆕 |
 | X1 | GitHub로 계속하기 | GET | `/oauth2/authorization/github` | 로그인 화면 (시안) | P2 | 🆕 시안 |
 | X2 | Google로 계속하기 | GET | `/oauth2/authorization/google` | 로그인 화면 (시안) | P2 | 🆕 시안 |
@@ -477,6 +478,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 ```json
 {
   "id": 1,
+  "projectId": 1,
+  "projectName": "DevFlow 서비스",
   "title": "api 응답 시간이 기준(1.0초)을 넘고 있습니다.",
   "status": "OPEN",
   "severity": "WARNING",
@@ -497,12 +500,14 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | metric | 같은 줄의 수치, 대시보드 배너 "기준(1.0초)" | 알림 규칙의 현재 값·기준 값·단위. 지표가 없는 알림은 `null` |
 | firing | 두 번째 장애 "현재 안정화됨" | Alertmanager가 아직 알림을 보내는 중이면 `true`, `resolved`를 보냈으면 `false` |
 | acknowledgedAt, resolvedAt | — | 확인·해결 시각 |
+| projectId, projectName | 전체 장애 화면의 프로젝트별 묶음 (I7) | I1~I3, I6, I7 응답 모두 포함 (FE 요청 2026-10-15) |
 
 - "14:20부터 12분째"는 `occurredAt`으로, "확인함"은 `status=ACKNOWLEDGED`로, 대시보드 "주의가 필요한 항목이 1건"은 `status=OPEN` 개수로 Frontend가 만듭니다.
 - **상태 규칙**: Alertmanager `firing` → 새 장애 `OPEN` / `resolved` → `firing=false`. 아무도 확인하지 않은 `OPEN`은 그대로 유지해 사람이 보게 하고, `ACKNOWLEDGED`는 30분 동안 다시 울리지 않으면 자동 `RESOLVED`. 사람이 I6으로 직접 해결 처리할 수도 있습니다.
 - `status`: `OPEN` → `ACKNOWLEDGED` → `RESOLVED`, `severity`: `CRITICAL` / `WARNING` / `INFO`
 - 담당자 이름은 Frontend가 팀원 목록(M2)으로 찾습니다.
-- 오류: `OPEN`이 아닌 장애 확인 → 409 `INVALID_INCIDENT_STATUS`, 팀원이 아닌 담당자 → 400 `INVALID_INCIDENT_ASSIGNEE`, 없음 → 404 `INCIDENT_NOT_FOUND`
+- **I2 중복 확인 (확정 2026-10-15)**: 이미 `ACKNOWLEDGED`인 장애를 다시 확인하면 오류가 아니라 **200 + 현재 장애 객체**를 그대로 돌려줍니다(먼저 확인한 사람·시각 유지). 다른 팀원이 먼저 눌렀거나 화면이 오래 열려 있던 경우를 정상으로 처리하기 위함입니다.
+- 오류: `RESOLVED` 장애 확인 → 409 `INVALID_INCIDENT_STATUS`, 팀원이 아닌 담당자 → 400 `INVALID_INCIDENT_ASSIGNEE`, 없음 → 404 `INCIDENT_NOT_FOUND`
 
 ### I5. Alertmanager Webhook — P1 (Backend 전용)
 `POST /api/webhooks/alertmanager` — Alertmanager의 webhook receiver가 호출 (클러스터 내부 전용)
@@ -519,6 +524,27 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 - **`firing=true`(아직 알림이 울리는 중)여도 해결할 수 있습니다.** 다만 같은 알림이 계속 울리면 Alertmanager가 반복 전송(`repeat_interval`)할 때 **새 장애로 다시 열립니다**. Frontend는 `firing=true`일 때 "알림이 아직 울리는 중이에요. 해결해도 계속 울리면 다시 열립니다."처럼 확인 문구를 보여 줍니다.
 - 이미 `RESOLVED`면 409 `INVALID_INCIDENT_STATUS`
 - 버튼 표시(Frontend 확정 2026-10-14): `status`가 `RESOLVED`가 아닌 장애에 표시
+
+### I7. 내 전체 프로젝트 장애 — P1 (FE 요청 2026-10-15)
+`GET /api/users/me/incidents?status=OPEN,ACKNOWLEDGED`
+
+```json
+{
+  "openCount": 3,
+  "incidents": [
+    { "id": 1, "projectId": 1, "projectName": "DevFlow 서비스", "title": "...", "status": "OPEN", "...": "I1 장애 객체와 동일" }
+  ]
+}
+```
+
+| 항목 | 규칙 |
+|------|------|
+| 범위 | 로그인한 사용자가 팀원(OWNER·MEMBER)인 프로젝트의 장애만. 프로젝트마다 권한을 따로 확인하지 않고 `project_members` 조인 한 번으로 조회 |
+| `status` | 쉼표로 여러 값(`status=OPEN,ACKNOWLEDGED`). 반복 형식(`status=OPEN&status=ACKNOWLEDGED`)도 같은 결과. 생략하면 `OPEN,ACKNOWLEDGED`. 없는 값은 400 `INVALID_REQUEST` |
+| `openCount` | `status` 조건과 상관없이 내 프로젝트 전체의 `OPEN` 건수 (사이드바 배지) |
+| 정렬·개수 | 발생 최신순(I1과 동일), 최대 100건. `RESOLVED`를 지정하면 I1처럼 최근 24시간만 |
+| 갱신 주기 | 1분 간격 호출 OK. 외부 시스템 호출 없이 DB만 조회하고 `incidents(project_id, status, occurred_at)` 인덱스 사용(Flyway V4). 탭이 안 보일 때(`document.hidden`)는 호출을 멈추는 것을 권장 |
+| 읽기 전용 | 확인·담당자 지정·해결은 I2, I3, I6(프로젝트별)로만 |
 
 **자동 해결 규칙 (확정 2026-10-14)**
 
@@ -974,6 +1000,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-15 | FE 요청 반영: 장애 객체에 `projectId`·`projectName` 추가, I7 내 전체 프로젝트 장애 조회 추가(`openCount`, 쉼표 `status`), I2 중복 확인은 200으로 변경 | @alberione1110 |
 | 2026-10-14 | FE 2차 확인 반영: E1~E3 응답 형식 확정(health 값 공유 + `UNKNOWN`, `reason`, 미수집·미배포 환경 처리, `env` 규칙, `collectedAt`), 업무 목록 `totalCount`·`page` 기준, 파이프라인 `commitMessage` 포함, 응답 시간 필드명 확인 | @alberione1110 |
 | 2026-10-14 | FE 확인 반영: 7장 1~6번·권한 정책·업무 목록 형식 확정. 소셜 로그인 콜백 규칙(실패 형식, 같은 이메일 자동 연결, 1회용 code 60초·DB 저장, 환경별 주소) 확정. 장애 해결 버튼·자동 해결 규칙 확정 | @alberione1110 |
 | 2026-10-14 | 화면 시안 6장 대조: 업무 상태별 건수, 배포 커밋 메시지·실행 상태, 장애 상세 수치·안정화 여부, 소셜 로그인, 장애 해결, 배포 기록 Webhook 추가. 클라우드·환경 상태 API 제안(12장)과 API 외 개발 항목(13장) 추가 | @alberione1110 |
