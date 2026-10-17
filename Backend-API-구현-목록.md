@@ -23,8 +23,9 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | BE-A | P1~P3 `role`, T1 검색·필터·정렬·페이지, T2·T3 이슈·PR 필드(null), T4 업무 수정, Flyway V1·V2 | ✅ PR #19 |
 | BE-B | D1 배포 이력, D3 배포 기록 Webhook, I1~I3·I6·I7 장애, I5 Alertmanager, 자동 해결, Flyway V3·V4 | ✅ PR #23 |
 | BE-C | K1·K2, O1, E1~E3, C1 파이프라인(GitHub Actions), G1·G2 저장소 연결, L2(항상 null), D1 `health`, 외부 조회 캐시, Flyway V5 | ✅ PR #24 |
-| BE-D | X1~X3 소셜 로그인(Google·GitHub), Flyway V6 | 🔄 PR 대기 (10/17, `feature/m3-backend-social-login`) |
-| BE-E | E4 DB, E5 로드밸런서 (AWS는 SDK 읽기 전용, 온프렘은 Prometheus) | 🔄 PR 대기 (10/17, `feature/m3-backend-cloud-status`, BE-D 다음에 머지) |
+| BE-D | X1~X3 소셜 로그인 | ✅ PR #27 |
+| BE-E | E4 DB, E5 로드밸런서 (AWS는 SDK 읽기 전용, 온프렘은 Prometheus) | 🔄 PR #28 (CI 통과, 승인 대기) |
+| BE-F | **프로젝트별 클라우드 연결** CL1~CL5, Webhook 토큰 WT1·WT2, 운영 상태 API를 프로젝트 환경 기준으로 변경 ([14장](#14-프로젝트별-클라우드-연결-확정안-2026-10-17)), Flyway V7 | ⏳ 10/18~19 |
 
 **범위 결정 (2026-10-14~15)**
 
@@ -409,6 +410,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 ### D3. 배포 기록 Webhook — P1 (Backend 전용)
 `POST /api/webhooks/deployments` — CI 파이프라인 배포 단계의 마지막(`scripts/deploy.sh`, `health-check.sh` 뒤)에 호출
 
+> **2026-10-17**: 프로젝트별 배포 토큰(14.3 WT2)을 쓰면 `projectId`는 생략 가능(넣으면 토큰의 프로젝트와 같아야 함)
+
 ```json
 {
   "projectId": 1,
@@ -535,6 +538,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 `POST /api/webhooks/alertmanager` — Alertmanager의 webhook receiver가 호출 (클러스터 내부 전용)
 
 - 인증: JWT 대신 공유 토큰 헤더(`Authorization: Bearer ${ALERTMANAGER_WEBHOOK_TOKEN}`) 확인, Ingress로 외부에 노출하지 않음
+- **2026-10-17**: 프로젝트별 Alertmanager 토큰(14.3 WT2) 사용 시 토큰으로 프로젝트를 정하므로 `devflow_project_id` 라벨 불필요
 - 알림마다 `fingerprint`로 장애를 찾거나 새로 만듦. 상태 규칙은 I1~I3의 "상태 규칙" 참고
 - `title` = `annotations.summary`(없으면 `alertname`), `summary` = `annotations.description`, `metric` = `annotations.current_value`·`threshold`·`unit`, `severity` = `labels.severity`, 프로젝트 = `labels.devflow_project_id` (알림 규칙 작성 기준은 [13장](#13-backend-추가-개발-항목-api-외) B-3)
 - **완료 조건**: 테스트 알림을 보내면 모니터링 화면 장애 목록과 대시보드 배너에 표시
@@ -860,6 +864,8 @@ DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한
 
 ### 12.1 공통 규칙 (확정 2026-10-14)
 
+> ⚠️ **2026-10-17 변경**: 환경 목록·`env` 생략 규칙·연결 전 응답은 [14장 프로젝트별 클라우드 연결](#14-프로젝트별-클라우드-연결-확정안-2026-10-17) 14.2를 따릅니다. 아래 표의 "Backend 설정" 기준은 대체되었습니다.
+
 | 항목 | 규칙 |
 |------|------|
 | `env` 값 | 고정값이 아니라 **E1 목록의 `name`을 그대로** 사용. 환경 목록은 Backend 설정(`devflow.environments`)에서 정함 (지금 계획: `dev`, `production`) |
@@ -1025,6 +1031,136 @@ DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한
 
 ---
 
+## 14. 프로젝트별 클라우드 연결 (확정안 2026-10-17)
+
+> **왜 바꾸나** — 12장까지의 운영 상태 API(K1·K2·O1·E1~E5)는 Backend **서버 설정**(`devflow.ops.environments`)의 환경 하나를 모든 프로젝트가 함께 봤습니다. 그래서 어떤 프로젝트든 DevFlow를 운영하는 **우리 클러스터**만 보였고, 아무 사용자나 프로젝트를 만들면 우리 인프라 상태를 볼 수 있었습니다. DevFlow의 목표는 **각 팀이 자기 프로젝트에 자기 클라우드를 연결해 배포·운영 상태를 보는 것**이므로, 환경을 **프로젝트별 설정**으로 옮깁니다.
+>
+> **Frontend 영향** — 기존 화면 API의 **응답 형식은 그대로**입니다. 바뀌는 것은 ① 새 설정 API(14.1, 14.3) ② 연결 전 응답(14.2: `CLOUD_NOT_CONNECTED`, E1 빈 배열, `reason: NOT_CONNECTED`)입니다.
+
+### 14.1 클라우드 환경 설정 API (CL1~CL5)
+
+| # | API | Method | 경로 | 권한 |
+|---|-----|--------|------|------|
+| CL1 | 환경 목록 | GET | `/api/projects/{projectId}/cloud/environments` | 팀원 |
+| CL2 | 환경 등록 | POST | `/api/projects/{projectId}/cloud/environments` | OWNER |
+| CL3 | 환경 수정 | PUT | `/api/projects/{projectId}/cloud/environments/{environmentId}` | OWNER |
+| CL4 | 환경 삭제 | DELETE | `/api/projects/{projectId}/cloud/environments/{environmentId}` | OWNER |
+| CL5 | 연결 확인 | POST | `/api/projects/{projectId}/cloud/environments/{environmentId}/test` | OWNER |
+
+> 경로 주의: 기존 E1 `GET /api/projects/{projectId}/environments`는 **상태 요약**(그대로), CL1은 **연결 설정**입니다.
+
+**CL2·CL3 요청**
+```json
+{
+  "name": "dev",
+  "label": "온프레미스 (kubeadm)",
+  "isDefault": true,
+  "prometheus": { "url": "http://prometheus.monitoring.svc:9090", "token": "선택" },
+  "kubernetes": { "namespace": "devflow", "appDeployment": "backend", "metricsJob": "backend", "nodeLabel": "node" },
+  "aws": {
+    "region": "ap-northeast-2",
+    "roleArn": "arn:aws:iam::123456789012:role/devflow-readonly",
+    "rdsInstanceId": "devflow-db",
+    "loadBalancerArn": "arn:aws:elasticloadbalancing:...:loadbalancer/app/devflow-alb/...",
+    "targetGroupArn": "arn:aws:elasticloadbalancing:...:targetgroup/devflow-tg/..."
+  }
+}
+```
+
+| 필드 | 규칙 |
+|------|------|
+| `name` | 필수, 영문 소문자·숫자·`-` 1~30자(`^[a-z0-9][a-z0-9-]{0,29}$`), 프로젝트 안에서 중복 불가(409 `DUPLICATE_ENVIRONMENT`). 화면의 `env` 파라미터·배포 기록 `environment`·알림 `devflow_env`와 같은 값 |
+| `label` | 선택, 50자 이하 (없으면 `name`) |
+| `isDefault` | 선택. 처음 등록한 환경은 자동 기본. `true`로 보내면 다른 환경의 기본 해제 |
+| `prometheus` | 선택(`null` = 미연결). `url`은 `http`/`https` 300자 이하. `token`은 Bearer 토큰(선택) — **저장 시 암호화, 응답에 내려가지 않음**. CL3에서 `token`을 **생략하면 유지**, `""`이면 삭제 |
+| `kubernetes` | 선택. `namespace` 기본 `default`, `appDeployment`(실행 상태·레플리카를 볼 Deployment, 없으면 replicas·health를 계산하지 않음), `metricsJob`(O1의 Prometheus job, 기본 = `appDeployment`), `nodeLabel` 기본 `node` |
+| `aws` | 선택(`null` = AWS 미사용). 있으면 `region`, `roleArn` 필수. **접근 키는 받지 않음** — DevFlow가 이 역할을 AssumeRole(ExternalId 포함)해서 읽기 전용으로 조회 |
+
+**CL1·CL2·CL3 응답 (환경 객체)**
+```json
+{
+  "id": 3,
+  "name": "dev",
+  "label": "온프레미스 (kubeadm)",
+  "isDefault": true,
+  "prometheus": { "url": "http://prometheus.monitoring.svc:9090", "hasToken": true },
+  "kubernetes": { "namespace": "devflow", "appDeployment": "backend", "metricsJob": "backend", "nodeLabel": "node" },
+  "aws": null,
+  "awsTrust": { "principalArn": "arn:aws:iam::111122223333:role/devflow-backend", "externalId": "devflow-7Kq2…" },
+  "createdAt": "2026-10-17T22:30:00+09:00",
+  "updatedAt": "2026-10-17T22:30:00+09:00"
+}
+```
+- `awsTrust`: 사용자가 자기 AWS 계정에 만들 **읽기 전용 역할의 신뢰 정책**에 넣을 값. `externalId`는 환경마다 DevFlow가 만들고 바뀌지 않음. `principalArn`은 DevFlow Backend의 AWS 주체(서버 설정, 없으면 `null`)
+- CL1은 기본 환경 먼저, 그다음 등록순
+
+**CL5 연결 확인 응답**
+```json
+{
+  "prometheus": { "status": "OK", "message": "Prometheus 응답 정상 (up 대상 12개)" },
+  "aws": { "status": "NOT_CONFIGURED", "message": null },
+  "checkedAt": "2026-10-17T22:31:00+09:00"
+}
+```
+`status`: `OK` / `FAILED` / `NOT_CONFIGURED`. 실패해도 200(결과를 보여 주는 API). Prometheus는 `count(up)`, AWS는 AssumeRole 성공 여부로 확인.
+
+**오류**: 400 `INVALID_REQUEST`(형식), 400 `INVALID_CLOUD_TARGET`(차단된 주소, 14.4), 403(OWNER 아님), 404 `ENVIRONMENT_NOT_FOUND`, 409 `DUPLICATE_ENVIRONMENT`
+
+### 14.2 운영 상태 API 동작 변경 (응답 형식은 그대로)
+
+| 항목 | 변경 전 (12.1) | 변경 후 |
+|------|----------------|---------|
+| 환경 목록 | 서버 설정 `devflow.ops.environments` | **그 프로젝트에 등록된 환경(CL1)만** |
+| `env` 생략 | Backend가 떠 있는 환경 | **프로젝트 기본 환경** |
+| 등록된 환경이 없음 | — | E1 → `200 []` / K1·K2·O1·E2~E5 → **404 `CLOUD_NOT_CONNECTED`** |
+| 환경은 있지만 필요한 연결이 없음 | 502 | E1 → `health: UNKNOWN`, **`reason: NOT_CONNECTED`**(새 값) / K1·K2·O1·E2·E3(Prometheus 필요)·E4·E5(AWS 또는 Prometheus 필요) → **404 `CLOUD_NOT_CONNECTED`** + 어떤 연결이 없는지 `message` |
+| 없는 `env` | 404 `ENVIRONMENT_NOT_FOUND` | 그대로 |
+| D1 `health` | 서버 환경 기준 | 배포 기록의 `environment`와 **같은 이름의 프로젝트 환경**의 `appDeployment` 레플리카 기준(없으면 `null`) |
+| 장애 `environment` | 라벨 `devflow_env`, 없으면 서버 현재 환경 | 라벨 `devflow_env`, 없으면 **프로젝트 기본 환경 이름**(없으면 `null`) |
+| E4·E5 | 서버 AWS 설정 | 환경의 `aws`가 있으면 AssumeRole로 AWS, 없으면 그 환경 Prometheus |
+
+E1 `reason` 전체: `null` / `NOT_CONNECTED`(Prometheus 미연결) / `UNREACHABLE`(연결 실패) / `NOT_DEPLOYED`(배포 기록 없음).
+
+### 14.3 프로젝트별 Webhook 토큰 (WT1·WT2)
+
+| # | API | Method | 경로 | 권한 |
+|---|-----|--------|------|------|
+| WT1 | 토큰 목록 | GET | `/api/projects/{projectId}/webhook-tokens` | OWNER |
+| WT2 | 토큰 발급·재발급 | POST | `/api/projects/{projectId}/webhook-tokens/{type}` (`deployment` / `alertmanager`) | OWNER |
+
+- WT1 응답: `[{ "type": "deployment", "createdAt": "...", "lastUsedAt": "..." | null }]` (발급 안 된 종류는 빠짐, 토큰 원문 없음)
+- WT2 응답: `{ "type": "deployment", "token": "dfw_…", "createdAt": "..." }` — **원문은 이때 한 번만**. 다시 발급하면 이전 토큰은 즉시 무효. 저장은 SHA-256 해시만
+- **D3·I5에서 사용**: `Authorization: Bearer {프로젝트 토큰}` → 토큰으로 프로젝트를 정함
+  - D3: 본문 `projectId` 생략 가능, 넣으면 토큰의 프로젝트와 같아야 함(다르면 403)
+  - I5: `devflow_project_id` 라벨 불필요. 라벨이 다른 프로젝트를 가리키는 알림은 건너뜀
+  - 서버 토큰(`DEPLOY_WEBHOOK_TOKEN`, `ALERTMANAGER_WEBHOOK_TOKEN`)은 **운영자용으로 유지**(이때는 `projectId`·라벨 필수)
+
+### 14.4 보안 규칙
+| 항목 | 규칙 |
+|------|------|
+| Prometheus 토큰 | AES-GCM 암호화 저장(키 `DEVFLOW_ENCRYPTION_KEY`, 없으면 JWT 비밀값에서 파생 + 경고 로그). 응답·로그에 원문 없음 |
+| AWS | 접근 키를 받지 않음. 사용자 계정의 읽기 전용 역할을 `ExternalId`와 함께 AssumeRole. DevFlow 주체 ARN은 서버 설정 `DEVFLOW_AWS_PRINCIPAL_ARN`(화면 안내용) |
+| 사용자 입력 주소 호출(SSRF) | 루프백(127.0.0.0/8, ::1), 링크 로컬·클라우드 메타데이터(169.254.0.0/16, fe80::/10, fd00:ec2::254), 0.0.0.0, 멀티캐스트는 **항상 차단**. 사설망(10/8, 172.16/12, 192.168/16, fc00::/7)은 `DEVFLOW_CLOUD_ALLOW_PRIVATE_NETWORK`(기본 `true`, 온프렘 시연용 — 공개 서비스는 `false`). 저장할 때와 **호출할 때마다** DNS 결과로 확인. 리다이렉트 따라가지 않음 |
+| 권한 | 연결 설정·토큰: OWNER / 운영 상태 조회: 팀원 |
+
+### 14.5 Frontend 작업 (Issue #29에 추가)
+- [ ] 프로젝트 설정 "클라우드 연결": 환경 목록(CL1), 등록·수정·삭제(CL2~CL4), "연결 확인" 버튼(CL5). AWS 영역에 `awsTrust`(주체 ARN·ExternalId 복사) 안내
+- [ ] "Webhook 토큰": 종류별 발급 버튼(WT2) → 토큰을 한 번만 보여 주고 복사, 목록(WT1)에 발급·마지막 사용 시각
+- [ ] `CLOUD_NOT_CONNECTED`(404) → 각 운영 패널에 "클라우드를 연결하면 배포·운영 상태가 보여요" + 설정으로 이동(OWNER만 버튼)
+- [ ] E1 `[]` → 환경 카드 "연결된 환경 없음", `reason: NOT_CONNECTED` 표시 추가
+
+### 14.6 인프라 영향 (Issue #30)
+- Backend 서버 설정의 `PROMETHEUS_URL_*`, `AWS_*`(E4·E5) 대신 **팀 프로젝트에서 CL2로 환경 등록** (예: dev = 온프렘 Prometheus)
+- 배포 기록·Alertmanager는 **WT2로 발급한 프로젝트 토큰** 사용 권장(라벨 `devflow_project_id` 불필요)
+- Backend 환경변수 추가: `DEVFLOW_ENCRYPTION_KEY`(Secret, 32바이트 base64), `DEVFLOW_AWS_PRINCIPAL_ARN`(ConfigMap), `DEVFLOW_CLOUD_ALLOW_PRIVATE_NETWORK`
+- AWS(M4·M5): 사용자(우리 팀) 계정에 읽기 전용 역할 생성 → 신뢰 정책에 DevFlow Backend 주체 + ExternalId. Backend 역할에는 `sts:AssumeRole` 권한
+
+### 14.7 저장 (ERD V7)
+- `project_cloud_environments`: 위 설정 + `prometheus_token_enc`, `aws_external_id`, UNIQUE(`project_id`, `name`)
+- `project_webhook_tokens`: `project_id`, `type`, `token_hash`(UNIQUE), `created_at`, `last_used_at`, UNIQUE(`project_id`, `type`)
+
+---
+
 ## 13. Backend 추가 개발 항목 (API 외)
 
 API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이터, 테스트 항목입니다.
@@ -1087,6 +1223,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-17 | **14장 프로젝트별 클라우드 연결** 추가: 환경 설정 CL1~CL5, 프로젝트 Webhook 토큰 WT1·WT2, 운영 상태 API를 서버 설정 대신 프로젝트 환경 기준으로(연결 전 404 `CLOUD_NOT_CONNECTED`, E1 `[]`·`NOT_CONNECTED`), 보안 규칙(암호화·AssumeRole·SSRF 차단). 12.1 일부 대체 | @alberione1110 |
 | 2026-10-17 | BE-D 소셜 로그인 구현 메모(X1~X3), E4·E5 응답 형식 확정·구현(12.5, 12.6: AWS는 RDS·ALB, 온프렘은 Prometheus) | @alberione1110 |
 | 2026-10-15 | 구현 현황·범위 결정 표 추가(BE-A~C 완료, PR #19·#23·#24). K1·K2 출처를 Kubernetes API → Prometheus(kube-state-metrics)로 변경, C-4 권한 불필요, Alertmanager 주소를 실제 Service(`backend-service`)로 수정, B-1 클라이언트 구성 반영 | @alberione1110 |
 | 2026-10-15 | FE 요청 반영: 장애 객체에 `projectId`·`projectName` 추가, I7 내 전체 프로젝트 장애 조회 추가(`openCount`, 쉼표 `status`), I2 중복 확인은 200으로 변경 | @alberione1110 |

@@ -421,7 +421,8 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 | V3 | `deployments` (+ `image_digest`) | ✅ PR #23 |
 | V4 | `incidents` (+ `firing_ended_at`, 해결 전 같은 알림 부분 UNIQUE) | ✅ PR #23 |
 | V5 | `incidents.environment` + `project_integrations`(GITHUB만, 토큰 없음) | ✅ PR #24 |
-| V6 | `user_identities`(+ UNIQUE(`user_id`, `provider`)), `oauth_login_codes`, `users.password` NULL 허용 | 🔄 BE-D PR 대기 (10/17) |
+| V6 | `user_identities`(+ UNIQUE(`user_id`, `provider`)), `oauth_login_codes`, `users.password` NULL 허용 | ✅ PR #27 |
+| V7 | `project_cloud_environments`, `project_webhook_tokens` (프로젝트별 클라우드 연결, [Backend-API-구현-목록](Backend-API-구현-목록) 14장) | ⏳ BE-F |
 | — | ~~`external_task_links`, `webhook_deliveries`~~ | ⛔ GitHub 이슈·PR 연동(G3~G5) 범위 제외 (2026-10-14) |
 | — | `refresh_tokens` | P3, 이번 범위 아님 |
 
