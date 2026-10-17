@@ -23,8 +23,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | BE-A | P1~P3 `role`, T1 검색·필터·정렬·페이지, T2·T3 이슈·PR 필드(null), T4 업무 수정, Flyway V1·V2 | ✅ PR #19 |
 | BE-B | D1 배포 이력, D3 배포 기록 Webhook, I1~I3·I6·I7 장애, I5 Alertmanager, 자동 해결, Flyway V3·V4 | ✅ PR #23 |
 | BE-C | K1·K2, O1, E1~E3, C1 파이프라인(GitHub Actions), G1·G2 저장소 연결, L2(항상 null), D1 `health`, 외부 조회 캐시, Flyway V5 | ✅ PR #24 |
-| BE-D | X1~X3 소셜 로그인(Google·GitHub), Flyway V6 | ⏳ 10/16~ |
-| BE-E | E4 RDS, E5 로드밸런서 (AWS SDK, 읽기 전용) | ⏳ 10/19 |
+| BE-D | X1~X3 소셜 로그인(Google·GitHub), Flyway V6 | 🔄 PR 대기 (10/17, `feature/m3-backend-social-login`) |
+| BE-E | E4 DB, E5 로드밸런서 (AWS는 SDK 읽기 전용, 온프렘은 Prometheus) | 🔄 PR 대기 (10/17, `feature/m3-backend-cloud-status`, BE-D 다음에 머지) |
 
 **범위 결정 (2026-10-14~15)**
 
@@ -628,6 +628,20 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 - 환경 변수: `GITHUB_OAUTH_CLIENT_ID/SECRET`, `GOOGLE_OAUTH_CLIENT_ID/SECRET`, `FRONTEND_BASE_URL` (Secret)
 - 저장: [ERD](ERD) 4.6 `user_identities`, `oauth_login_codes`. `users.password`는 소셜 전용 사용자를 위해 NULL 허용으로 변경
 
+**구현 (BE-D, 2026-10-17)**
+
+| 항목 | 내용 |
+|------|------|
+| 제공자 등록 | `GITHUB_OAUTH_CLIENT_ID/SECRET`, `GOOGLE_OAUTH_CLIENT_ID/SECRET`가 **있는 제공자만** 등록. 없으면 `/oauth2/authorization/{provider}` → `?error=oauth_failed` |
+| 범위 | GitHub `read:user user:email` / Google `email profile` (openid를 쓰지 않아 ID 토큰 검증 없이 userinfo의 `email_verified` 사용) |
+| 진행 상태 | 세션 대신 **HMAC 서명 쿠키**(`devflow_oauth2_request`, JSON, HttpOnly, SameSite=Lax, 5분). 돌아온 `state`가 다르면 `oauth_failed` |
+| 이메일 확인 | GitHub `GET /user/emails`의 `primary`·`verified`, Google `email_verified` |
+| 계정 규칙 | 연결된 계정 → 그 사용자 / 인증된 이메일 없음 → `email_not_available` / 같은 이메일 사용자 → 자동 연결, 단 같은 제공자의 **다른** 계정이 이미 연결돼 있으면 `account_conflict` / 없으면 새 사용자(비밀번호 없음, 이름은 제공자 이름 → 아이디 → 이메일 앞부분) |
+| 1회용 code | 32바이트 난수(base64url), DB에는 SHA-256 해시만, 60초·1회(삭제 성공 시에만 교환), 10분마다 만료 행 정리 |
+| 소셜 전용 사용자 | 이메일 로그인 시 401 `INVALID_CREDENTIALS` |
+| 프록시 | Backend `server.forward-headers-strategy=framework`. compose Nginx는 `/oauth2/`, `/login/oauth2/`를 `Host $http_host`로 전달. **Vite 개발 서버(FE)·Ingress(인프라)도 두 경로 전달 필요** |
+| 검증 | CI에서 WireMock GitHub OAuth로 가입·재로그인·자동 연결·`account_conflict`·`email_not_available`·`access_denied`·state 위조·미설정 제공자 확인 |
+
 ### G5. GitHub Webhook — P2 (Backend 전용)
 `POST /api/webhooks/github` — 이슈·PR 상태 자동 반영
 
@@ -944,6 +958,57 @@ DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한
 
 **E2·E3 연결 실패** — 환경 하나를 지정해 조회하는 API라, 연결할 수 없으면 다른 운영 API와 같이 502 `EXTERNAL_API_ERROR`로 응답합니다(사용자용 `message` 포함). Frontend는 E1의 `reason: "UNREACHABLE"`로 미리 "확인 불가"를 표시할 수 있습니다.
 
+### 12.5 E4. DB 상태 (구현 2026-10-17)
+`GET /api/projects/{projectId}/cloud/database?env=production`
+
+```json
+{
+  "source": "RDS",
+  "identifier": "devflow-db",
+  "engine": "PostgreSQL 17.2",
+  "status": "AVAILABLE",
+  "multiAz": true,
+  "cpuUsage": 12.3,
+  "connections": 8,
+  "storageUsedGb": 4.21,
+  "freeStorageGb": 15.79,
+  "lastBackupAt": "2026-10-17T03:10:00+09:00",
+  "collectedAt": "2026-10-17T21:00:05+09:00"
+}
+```
+
+| source | 조건 | 값의 출처 |
+|--------|------|-----------|
+| `RDS` | 환경 설정에 `aws.region`이 있음 | RDS `DescribeDBInstances`(상태·엔진·Multi-AZ·할당 용량), `DescribeDBSnapshots`(automated, 최신 시각), CloudWatch `CPUUtilization`·`DatabaseConnections`·`FreeStorageSpace` |
+| `PROMETHEUS` | 그 외(온프렘) | postgres_exporter `pg_up`(→ `AVAILABLE`/`UNAVAILABLE`), `pg_stat_database_numbackends`, `pg_database_size_bytes`, 백업 CronJob `kube_cronjob_status_last_successful_time{cronjob=~".*backup.*"}`. `cpuUsage`·`freeStorageGb`·`multiAz`·`identifier`는 `null` |
+
+- `status`: RDS 값을 대문자·밑줄로(`available` → `AVAILABLE`, `backing-up` → `BACKING_UP`), 지표 없음 `UNKNOWN`
+
+### 12.6 E5. 로드밸런서 상태 (구현 2026-10-17)
+`GET /api/projects/{projectId}/cloud/load-balancer?env=production`
+
+```json
+{
+  "source": "ALB",
+  "name": "devflow-alb",
+  "healthyTargets": 2,
+  "unhealthyTargets": 0,
+  "requestCount": 1200,
+  "http5xxCount": 3,
+  "avgResponseTimeMs": 120,
+  "collectedAt": "2026-10-17T21:00:05+09:00"
+}
+```
+
+| source | 값의 출처 |
+|--------|-----------|
+| `ALB` | `DescribeTargetHealth`(healthy/그 외), CloudWatch `RequestCount`, `HTTPCode_Target_5XX_Count + HTTPCode_ELB_5XX_Count`, `TargetResponseTime` (최근 5분 값) |
+| `PROMETHEUS` | Traefik `traefik_service_requests_total`(5분 증가량, `code=~"5.."`), `traefik_service_request_duration_seconds`, 대상 수 = 네임스페이스 Deployment 준비·미준비 레플리카 합 |
+
+- E4·E5 공통: `env` 규칙은 12.1과 같음, 30초 캐시, 조회 실패 502 `EXTERNAL_API_ERROR` / 504 `EXTERNAL_API_TIMEOUT`
+- AWS 설정(환경변수): `AWS_REGION_PRODUCTION`, `AWS_RDS_INSTANCE_ID`, `AWS_ALB_ARN`, `AWS_ALB_TARGET_GROUP_ARN`. 자격 증명은 기본 체인(IRSA·인스턴스 프로파일), 키를 저장하지 않음
+- 온프렘에서 E4·E5를 보려면 postgres_exporter·Traefik 지표 수집 필요(인프라)
+
 **E2·E3 PromQL**
 | 값 | PromQL |
 |----|--------|
@@ -956,7 +1021,7 @@ DevFlow의 차별점은 **"작업이 배포되고, 서비스가 건강한지 한
 - Backend 설정에 환경 목록을 둡니다: `devflow.environments[0].name=dev`, `.prometheus-url=...`, `.k8s-api-url=...` (토큰은 Secret).
 - K1, K2, O1에도 선택 파라미터 `env`를 추가합니다(없으면 Backend가 떠 있는 환경). **기존 Frontend 호출은 그대로 동작**합니다.
 - prod(AWS)의 DevFlow가 dev(온프레미스) Prometheus를 조회하려면 네트워크 경로(VPN, 공개 주소 + 인증)가 필요합니다. 연결이 어렵다면 각 환경 Prometheus의 요약 값을 CI나 Prometheus remote write로 한쪽에 모으는 방식도 검토합니다(인프라 담당과 결정).
-- E4·E5·E6은 AWS SDK를 쓰므로 Backend에 **읽기 전용 IAM 역할**(EKS면 IRSA, EC2면 인스턴스 프로파일)이 필요합니다. 권한: `rds:DescribeDBInstances`, `rds:DescribeDBSnapshots`, `elasticloadbalancing:DescribeTargetHealth`, `cloudwatch:GetMetricData`, `ce:GetCostAndUsage`.
+- E4·E5는 AWS 환경에서 AWS SDK를 쓰므로 Backend에 **읽기 전용 IAM 역할**(EKS면 IRSA, EC2면 인스턴스 프로파일)이 필요합니다. 권한: `rds:DescribeDBInstances`, `rds:DescribeDBSnapshots`, `elasticloadbalancing:DescribeTargetHealth`, `cloudwatch:GetMetricData`. (E6 비용·`ce:GetCostAndUsage`는 범위 제외)
 
 ---
 
@@ -1022,6 +1087,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-17 | BE-D 소셜 로그인 구현 메모(X1~X3), E4·E5 응답 형식 확정·구현(12.5, 12.6: AWS는 RDS·ALB, 온프렘은 Prometheus) | @alberione1110 |
 | 2026-10-15 | 구현 현황·범위 결정 표 추가(BE-A~C 완료, PR #19·#23·#24). K1·K2 출처를 Kubernetes API → Prometheus(kube-state-metrics)로 변경, C-4 권한 불필요, Alertmanager 주소를 실제 Service(`backend-service`)로 수정, B-1 클라이언트 구성 반영 | @alberione1110 |
 | 2026-10-15 | FE 요청 반영: 장애 객체에 `projectId`·`projectName` 추가, I7 내 전체 프로젝트 장애 조회 추가(`openCount`, 쉼표 `status`), I2 중복 확인은 200으로 변경 | @alberione1110 |
 | 2026-10-14 | FE 2차 확인 반영: E1~E3 응답 형식 확정(health 값 공유 + `UNKNOWN`, `reason`, 미수집·미배포 환경 처리, `env` 규칙, `collectedAt`), 업무 목록 `totalCount`·`page` 기준, 파이프라인 `commitMessage` 포함, 응답 시간 필드명 확인 | @alberione1110 |

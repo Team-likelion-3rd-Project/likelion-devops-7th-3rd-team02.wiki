@@ -359,7 +359,9 @@ CI 배포 단계가 보낸 배포 기록입니다. ([Backend API 구현 목록](
 - UNIQUE (`project_id`, `pipeline_id`, `service`): 같은 파이프라인의 시작·완료 기록은 한 행을 갱신
 - 인덱스: (`project_id`, `deployed_at` DESC) — 배포 이력·최근 배포
 
-### 4.6 테이블: `user_identities` 🟡
+### 4.6 테이블: `user_identities` ✅ (V6)
+
+> 구현(BE-D): 아래 설계에 더해 UNIQUE(`user_id`, `provider`)를 추가했습니다 — 한 사용자에게 같은 제공자 계정은 하나만, 다른 계정이 오면 `account_conflict`. `oauth_login_codes.code_hash`는 원문 code의 SHA-256(hex 64자).
 GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목록](Backend-API-구현-목록) X1~X3)
 
 | 컬럼 | 타입 | 비고 |
@@ -419,7 +421,7 @@ GitHub·Google 소셜 로그인 연결 정보입니다. ([Backend API 구현 목
 | V3 | `deployments` (+ `image_digest`) | ✅ PR #23 |
 | V4 | `incidents` (+ `firing_ended_at`, 해결 전 같은 알림 부분 UNIQUE) | ✅ PR #23 |
 | V5 | `incidents.environment` + `project_integrations`(GITHUB만, 토큰 없음) | ✅ PR #24 |
-| V6 | `user_identities`, `oauth_login_codes`, `users.password` NULL 허용 | BE-D 소셜 로그인 (10/16~) |
+| V6 | `user_identities`(+ UNIQUE(`user_id`, `provider`)), `oauth_login_codes`, `users.password` NULL 허용 | 🔄 BE-D PR 대기 (10/17) |
 | — | ~~`external_task_links`, `webhook_deliveries`~~ | ⛔ GitHub 이슈·PR 연동(G3~G5) 범위 제외 (2026-10-14) |
 | — | `refresh_tokens` | P3, 이번 범위 아님 |
 
