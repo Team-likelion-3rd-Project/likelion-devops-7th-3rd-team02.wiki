@@ -85,8 +85,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | T3 | 업무 생성 | POST | `/api/projects/{projectId}/tasks` | 업무 추가 | P0 | 🔧 이슈·PR 필드 |
 | T4 | 업무 수정 | PATCH | `/api/projects/{projectId}/tasks/{taskId}` | 업무 수정 모달 | **P0** | 🆕 |
 | T5 | 상태 변경 | PATCH | `/api/projects/{projectId}/tasks/{taskId}/status` | 업무 수정 모달 | — | ✅ |
-| T6 | 담당자 변경 | PATCH | `/api/projects/{projectId}/tasks/{taskId}/assignee` | 업무 수정 모달 | — | ✅ |
-| T7 | 업무 삭제 | DELETE | `/api/projects/{projectId}/tasks/{taskId}` | — (권한 확정 후 버튼 추가) | P2 | 🆕 |
+| T6 | 담당자 변경 | PATCH | `/api/projects/{projectId}/tasks/{taskId}/assignee` | 업무 수정 모달 (`{"assigneeId": null}`이면 담당자 해제, 10/18) | — | ✅ |
+| T7 | 업무 삭제 | DELETE | `/api/projects/{projectId}/tasks/{taskId}` | 업무 수정 모달 (OWNER·담당자에게만 버튼) | P2 | ✅ 10/18 |
 | G1 | GitHub 저장소 연결 | POST | `/api/projects/{projectId}/integrations/github` | 프로젝트 만들기, CI/CD 미연결 화면 | P1 | 🆕 |
 | G2 | GitHub 저장소 조회 | GET | `/api/projects/{projectId}/github/repository` | CI/CD 화면 | P1 | 🆕 |
 | G3 | GitHub 이슈 목록 | GET | `/api/projects/{projectId}/github/issues` | 이슈 가져오기 모달 | P1 | 🆕 |
@@ -670,7 +670,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | P5 | `DELETE /api/projects/{projectId}` | — | OWNER. 업무 → 장애 → 연동 → 팀원 → 프로젝트 순으로 한 트랜잭션에서 삭제 ([ERD](ERD) 3장) |
 | M3 | `DELETE /api/projects/{projectId}/members/{memberId}` | — | OWNER. OWNER 본인 제거 불가(400 `CANNOT_REMOVE_OWNER`). 담당 업무·장애의 담당자를 `null`로 |
 | M4 | `PATCH /api/projects/{projectId}/members/{memberId}/role` | `{ "role": "OWNER" \| "MEMBER" }` | OWNER. 소유권 이전 시 `projects.owner_id`도 변경 |
-| T7 | `DELETE /api/projects/{projectId}/tasks/{taskId}` | — | OWNER 또는 담당자(확정 필요). 이슈 링크도 삭제 |
+| T7 | `DELETE /api/projects/{projectId}/tasks/{taskId}` | — | OWNER 또는 담당자(10/14 확정). 그 외 팀원 403 `FORBIDDEN`, 없는 업무 404 `TASK_NOT_FOUND`. 응답 `data: null` |
 | A6 | `PATCH /api/users/me` | `{ "name" }` | 1~50자 |
 | L3 | `DELETE /api/projects/{projectId}/integrations/gitlab` | — | OWNER |
 
