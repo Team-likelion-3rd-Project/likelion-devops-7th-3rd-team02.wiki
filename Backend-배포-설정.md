@@ -16,7 +16,7 @@
 ### 1.1 필수 (없으면 앱이 시작되지 않음)
 | 변수 | 넣는 곳 | 값 형식 / 예시 | 설명 |
 |---|---|---|---|
-| `SPRING_PROFILES_ACTIVE` | ConfigMap | `dev` (온프렘) / `prod` (AWS) | `dev`·`prod`는 DB·JWT 기본값이 없음. `local`은 로컬 개발 전용이라 **클러스터에서 쓰지 않음** |
+| `SPRING_PROFILES_ACTIVE` | ConfigMap | `dev` (온프렘) / `prod` (AWS) | `dev`·`prod`는 DB·JWT 기본값이 없음. 둘의 차이는 DB 연결 풀 크기뿐(`dev` 최대 10·최소 2, `prod` 최대 20·최소 5) → 자원이 적은 온프렘은 `dev`. `local`은 로컬 개발 전용이라 **클러스터에서 쓰지 않음** |
 | `DB_URL` | ConfigMap | `jdbc:postgresql://<postgres-svc>.<namespace>.svc.cluster.local:5432/devflow` | DB 이름은 아래 2장에서 만든 이름과 같게 |
 | `DB_USERNAME` | **Secret** | 앱 전용 계정 이름 | 관리자(postgres) 계정 사용 금지 |
 | `DB_PASSWORD` | **Secret** | — | |
@@ -57,7 +57,8 @@
 비어 있는 제공자는 꺼진 상태로 뜨고, 버튼을 누르면 `/oauth/callback?error=oauth_failed`로 돌아옵니다(정상 동작).
 
 ### 1.5 넣지 않는 변수
-`GITHUB_API_URL`, `GITHUB_OAUTH_*_URI`는 CI 스모크 테스트(WireMock)용입니다. 클러스터에서는 설정하지 않습니다.
+- `GITHUB_API_URL`, `GITHUB_OAUTH_*_URI`는 CI 스모크 테스트(WireMock)용입니다. 클러스터에서는 설정하지 않습니다.
+- `DEVFLOW_ENV`, `PROMETHEUS_URL*`, `AWS_*`, `K8S_NAMESPACE`는 **더 이상 읽지 않습니다**(PR #31). 환경·Prometheus 주소·AWS 역할은 DevFlow 화면(설정 > 클라우드 연결)에서 프로젝트마다 등록합니다. 남아 있으면 지워도 됩니다.
 
 ### 1.6 예시 (이름만, 값은 Secret 생성 시 직접 입력)
 ```yaml
@@ -92,18 +93,25 @@ kubectl -n devflow create secret generic backend-secret \
 ## 2. DB (PostgreSQL)
 
 ### 2.1 앱 전용 계정과 권한
-앱은 시작할 때 Flyway로 테이블을 직접 만들고 바꿉니다. 그래서 앱 계정에 **스키마에 테이블을 만들 권한**이 필요합니다. 가장 간단한 방법은 앱 계정을 DB 소유자로 만드는 것입니다.
+앱은 시작할 때 Flyway로 테이블을 직접 만들고 바꿉니다. 그래서 앱 계정에 **public 스키마에 테이블을 만들 권한**이 필요합니다. 아래 둘 중 하나면 됩니다. **온프렘은 A로 구성했고 V1~V7 적용을 확인했습니다(10/19).**
 
 ```sql
 -- 관리자 계정으로 1회 실행 (비밀번호는 Secret과 같은 값, 이 문서에 적지 않음)
-CREATE ROLE devflow_app LOGIN PASSWORD '<Secret 값>';
-CREATE DATABASE devflow OWNER devflow_app;
--- PostgreSQL 15+는 public 스키마 CREATE 권한이 기본으로 없으므로, DB 소유자로 만들지 않았다면:
--- \c devflow
--- GRANT USAGE, CREATE ON SCHEMA public TO devflow_app;
+CREATE ROLE devflow_app LOGIN PASSWORD '<Secret 값>';   -- superuser 아님
+
+-- A. 최소 권한 (온프렘 현재 구성)
+CREATE DATABASE devflow;
+GRANT CONNECT ON DATABASE devflow TO devflow_app;
+\c devflow
+GRANT USAGE, CREATE ON SCHEMA public TO devflow_app;   -- PostgreSQL 15+는 기본으로 없음
+
+-- B. 간단한 방법
+-- CREATE DATABASE devflow OWNER devflow_app;
 ```
-- 관리자 계정(`postgres`)은 앱에 주지 않습니다.
-- 앱 계정은 다른 DB에 접근할 필요가 없습니다.
+- 관리자 계정(`postgres`)은 앱에 주지 않습니다. 앱 계정은 다른 DB에 접근할 필요가 없습니다.
+- **테이블 소유자는 `devflow_app`이어야 합니다.** Flyway가 만든 테이블은 자동으로 앱 계정 소유가 됩니다. 그런데 백업을 관리자 계정으로 복원하면 테이블이 `postgres` 소유가 되어, 다음 마이그레이션(V8~)의 `ALTER TABLE`이 권한 오류로 실패하고 앱이 뜨지 않습니다.
+  - 복원 시: `pg_restore --no-owner --role=devflow_app …` 또는 앱 계정으로 복원
+  - 확인: `\dt` 결과의 Owner가 모두 `devflow_app`
 
 ### 2.2 Flyway 동작
 | 상황 | 동작 |
@@ -157,7 +165,7 @@ curl -s https://<도메인>/actuator/health/readiness                           
 | 항목 | 값 | 비고 |
 |---|---|---|
 | 포트 | `8080` (이름 `http`) | |
-| startupProbe | `GET /actuator/health/liveness`, period 5s, failureThreshold 36 | 첫 기동(Flyway 포함) 최대 3분 대기 |
+| startupProbe | `GET /actuator/health/liveness`, period 5s, failureThreshold 36 | 첫 기동(Flyway 포함) 최대 3분 대기. 온프렘은 10s × 30(5분)으로 구성 — 더 넉넉하므로 그대로 사용 |
 | livenessProbe | `GET /actuator/health/liveness`, period 20s, failureThreshold 3 | 앱이 멈췄을 때만 재시작 |
 | readinessProbe | `GET /actuator/health/readiness`, period 10s, failureThreshold 3 | 실패하면 트래픽에서 제외 |
 | 지표 | `GET /actuator/prometheus` | Prometheus scrape 대상. `job` 이름을 DevFlow 클라우드 연결의 `metricsJob`과 맞춤 |
@@ -217,7 +225,25 @@ curl -fsS $B/api/users/me -H "Authorization: Bearer $TOKEN"
 
 ---
 
+## 7. 운영 화면에 필요한 지표 (Prometheus)
+
+DevFlow 운영 화면은 사용자가 등록한 Prometheus에 아래 지표를 조회합니다. 없는 지표는 해당 칸이 0·`null`·"확인 불가"로 표시됩니다.
+
+| 화면 (API) | 필요한 수집 대상 | 지표 | 필요한 라벨 |
+|---|---|---|---|
+| Deployment·Pod·HPA (K1·K2·E3), 환경 카드 레플리카 (E1) | **kube-state-metrics** | `kube_deployment_spec_replicas`, `kube_deployment_status_replicas_{available,ready,updated}`, `kube_pod_status_phase`, `kube_pod_container_info`, `kube_pod_container_status_{ready,restarts_total,waiting_reason}`, `kube_pod_created`, `kube_horizontalpodautoscaler_*` | `namespace`, `deployment`, `pod` (kube-state-metrics 기본) |
+| 노드 (E2) | **kube-state-metrics** + **node-exporter** | `kube_node_info`, `kube_node_role`, `kube_node_status_condition`, `kube_node_created` / `node_cpu_seconds_total`, `node_memory_MemAvailable_bytes`, `node_memory_MemTotal_bytes` | node-exporter 지표에 **노드 이름 라벨**(기본 `node`, kube_node_info의 `node` 값과 같아야 함). 다른 이름이면 클라우드 연결의 `nodeLabel`에 입력 |
+| 모니터링 요약·추이 (O1) | **Backend `/actuator/prometheus`** | `http_server_requests_seconds_{count,sum}`, `process_cpu_usage`, `jvm_memory_{used,max}_bytes` | `job` = 클라우드 연결의 `metricsJob`(기본 `appDeployment` 값, 예 `backend`), `status`, `pod` |
+| DB 상태 (E4, 온프렘) | **postgres_exporter** (선택) + kube-state-metrics | `pg_up`, `pg_stat_database_numbackends`, `pg_database_size_bytes` / `kube_cronjob_status_last_successful_time` | 백업 CronJob 이름에 `backup` 포함, 같은 `namespace` |
+| 로드밸런서 (E5, 온프렘) | **Traefik 지표** (선택) | `traefik_service_requests_total`, `traefik_service_request_duration_seconds_{sum,count}` | `service`가 `<namespace>-…`로 시작 (Traefik Ingress 기본 형식) |
+| 장애 (I1) | **Alertmanager** → DevFlow Webhook | 알림 규칙 라벨 `severity`(warning·critical), annotation `summary`·`current_value`·`threshold`·`unit` | 프로젝트 토큰 사용 시 `devflow_project_id` 불필요, `devflow_env` 권장 |
+
+**최소 구성 (M3 시연에 필요한 것)**: Prometheus + kube-state-metrics + node-exporter + Backend scrape(`job` 이름 지정). 이것만 있으면 K1·K2·E1·E2·E3·O1이 실데이터로 나옵니다. Alertmanager는 장애 시연(I1) 때, postgres_exporter·Traefik 지표는 E4·E5를 보여 줄 때 추가합니다.
+- 보관 기간은 O1 최대 범위(24시간) 이상이면 충분합니다(예: `retention 2d`).
+- Prometheus는 클러스터 내부 Service로만 열고, DevFlow에는 그 내부 주소를 등록합니다.
+
 ## 변경 이력
 | 날짜 | 내용 |
 |---|---|
 | 2026-10-19 | 최초 작성 (M3 온프렘 배포 지원, #37 분담) |
+| 2026-10-19 | 온프렘 구성 반영: DB 최소 권한(A안)·복원 시 테이블 소유자 주의, 프로필 차이, 폐지 변수, 7장 필요 지표 |
