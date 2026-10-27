@@ -1161,6 +1161,80 @@ E1 `reason` 전체: `null` / `NOT_CONNECTED`(Prometheus 미연결) / `UNREACHABL
 
 ---
 
+## 15. 업무 첨부파일 (A1~A4, 2026-10-27)
+
+3차 계획 4번(파일 첨부). 업무 수정 모달에서 파일을 올리고 받는다. 저장소는 AWS는 S3(#59 버킷), compose·온프렘은 Backend 로컬 디렉터리.
+
+| # | API | Method | URL | 권한 | 응답 |
+|---|---|---|---|---|---|
+| A1 | 목록 | GET | `/api/projects/{projectId}/tasks/{taskId}/attachments` | 팀원 | `AttachmentResponse[]` (올린 순) |
+| A2 | 업로드 | POST | `/api/projects/{projectId}/tasks/{taskId}/attachments` | 팀원 | 201 `AttachmentResponse` |
+| A3 | 다운로드 주소 | GET | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/download` | 팀원 | `{ url, expiresAt }` |
+| A4 | 삭제 | DELETE | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}` | 올린 사람 또는 OWNER | `data: null` |
+
+### 15.1 A2 업로드
+- `Content-Type: multipart/form-data`, 파트 이름 **`file`** 하나 (여러 개는 한 번에 하나씩)
+- 크기: 파일 **10MB 이하**(`ATTACHMENT_MAX_FILE_SIZE`), 업무 하나에 **20개까지**
+- 파일 이름은 경로·제어 문자를 지우고 255자까지 저장. 형식이 이상한 `contentType`은 `application/octet-stream`
+
+### 15.2 응답 형식
+```json
+{
+  "id": 7, "taskId": 12, "fileName": "회의 메모.txt", "contentType": "text/plain",
+  "size": 20, "uploaderId": 3, "uploaderName": "팀원", "createdAt": "2026-10-27T14:00:00+09:00"
+}
+```
+- A3: `{ "url": "...", "expiresAt": "2026-10-27T14:05:00+09:00" }` — **유효 5분**. 화면은 이 주소로 바로 이동(`window.location.href = url` 또는 `<a href={url}>`)하면 파일이 내려온다. 인증 헤더는 필요 없다.
+  - AWS(S3): S3 presigned URL(다른 도메인, CORS 불필요)
+  - compose·온프렘: `/api/attachments/files/{서명 토큰}` (같은 도메인)
+- 버튼을 누를 때마다 A3을 새로 호출한다(주소를 저장해 두지 않음).
+
+### 15.3 오류
+| 상황 | 상태 | code |
+|---|---|---|
+| 빈 파일, `file` 파트 없음, multipart 아님 | 400 | `INVALID_REQUEST` |
+| 10MB 초과 | 413 | `ATTACHMENT_TOO_LARGE` |
+| 업무당 20개 초과 | 400 | `ATTACHMENT_LIMIT_EXCEEDED` |
+| 없는 첨부파일·만료되거나 위조된 다운로드 주소 | 404 | `ATTACHMENT_NOT_FOUND` |
+| 다른 팀원 파일 삭제 (OWNER 아님) | 403 | `FORBIDDEN` |
+| 저장소 오류 (S3 장애 등) | 502 | `ATTACHMENT_STORAGE_ERROR` |
+
+### 15.4 동작 규칙
+- 업무를 삭제(T7)하면 첨부파일도 저장소 파일까지 함께 지운다.
+- 저장 위치(키): `projects/{projectId}/tasks/{taskId}/{uuid}` — 원래 파일 이름은 DB에만 둔다.
+- AWS 설정: `ATTACHMENT_STORAGE=s3`, `ATTACHMENT_S3_BUCKET`, `ATTACHMENT_S3_REGION`, Backend IRSA에 버킷 `/*` 대상 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject` ([Backend-배포-설정](Backend-배포-설정) 1.2)
+
+### 15.5 Frontend 타입 (참고)
+```ts
+export interface Attachment {
+  id: number
+  taskId: number
+  fileName: string
+  contentType: string
+  size: number
+  uploaderId: number
+  uploaderName: string
+  createdAt: string
+}
+export interface AttachmentDownload { url: string; expiresAt: string }
+
+export const getAttachments = (projectId: number | string, taskId: number | string) =>
+  api.get<ApiResponse<Attachment[]>>(`/projects/${projectId}/tasks/${taskId}/attachments`)
+
+export const uploadAttachment = (projectId: number | string, taskId: number | string, file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return api.post<ApiResponse<Attachment>>(`/projects/${projectId}/tasks/${taskId}/attachments`, form)
+}
+
+export const getAttachmentDownload = (projectId: number | string, taskId: number | string, attachmentId: number) =>
+  api.get<ApiResponse<AttachmentDownload>>(`/projects/${projectId}/tasks/${taskId}/attachments/${attachmentId}/download`)
+
+export const deleteAttachment = (projectId: number | string, taskId: number | string, attachmentId: number) =>
+  api.delete<ApiResponse<null>>(`/projects/${projectId}/tasks/${taskId}/attachments/${attachmentId}`)
+```
+- `FormData`를 넘기면 axios가 `Content-Type`(boundary 포함)을 직접 정하므로 헤더를 지정하지 않는다.
+
 ## 13. Backend 추가 개발 항목 (API 외)
 
 API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이터, 테스트 항목입니다.
@@ -1223,6 +1297,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-10-27 | **15장 업무 첨부파일** 추가: A1~A4, 업로드 10MB·업무당 20개, 다운로드는 5분짜리 주소(S3 presigned / 로컬 서명), 업무 삭제 시 정리, FE 타입 | @alberione1110 |
 | 2026-10-17 | **14장 프로젝트별 클라우드 연결** 추가: 환경 설정 CL1~CL5, 프로젝트 Webhook 토큰 WT1·WT2, 운영 상태 API를 서버 설정 대신 프로젝트 환경 기준으로(연결 전 404 `CLOUD_NOT_CONNECTED`, E1 `[]`·`NOT_CONNECTED`), 보안 규칙(암호화·AssumeRole·SSRF 차단). 12.1 일부 대체 | @alberione1110 |
 | 2026-10-17 | BE-D 소셜 로그인 구현 메모(X1~X3), E4·E5 응답 형식 확정·구현(12.5, 12.6: AWS는 RDS·ALB, 온프렘은 Prometheus) | @alberione1110 |
 | 2026-10-15 | 구현 현황·범위 결정 표 추가(BE-A~C 완료, PR #19·#23·#24). K1·K2 출처를 Kubernetes API → Prometheus(kube-state-metrics)로 변경, C-4 권한 불필요, Alertmanager 주소를 실제 Service(`backend-service`)로 수정, B-1 클라이언트 구성 반영 | @alberione1110 |

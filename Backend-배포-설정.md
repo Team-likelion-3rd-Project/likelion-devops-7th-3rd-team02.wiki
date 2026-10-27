@@ -35,6 +35,10 @@
 | `GITHUB_WORKFLOW` | ConfigMap | (없음 = 전체) | 특정 워크플로만 볼 때 파일 이름 (예: `ci.yml`) |
 | `DEVFLOW_CLOUD_ALLOW_PRIVATE_NETWORK` | ConfigMap | `true` | 프로젝트가 사설망 Prometheus 주소(클러스터 내부 주소 포함)를 등록할 수 있는지. 온프렘 시연은 `true`, 외부 사용자에게 공개하는 운영 배포는 `false` 검토 |
 | `DEVFLOW_AWS_PRINCIPAL_ARN` | ConfigMap | (없음) | AWS(M5)에서 Backend가 쓰는 IAM 역할 ARN. 사용자 역할 신뢰 정책 안내에 표시. 온프렘은 비워 둠 |
+| `ATTACHMENT_STORAGE` | ConfigMap | `local` | 첨부파일 저장소. AWS는 `s3`, compose·온프렘은 `local` |
+| `ATTACHMENT_S3_BUCKET` / `ATTACHMENT_S3_REGION` | ConfigMap | (없음) | `s3`일 때 필수. #59 `attachment-storage` 모듈 출력값. Backend IRSA에 버킷 `/*` 대상 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject` |
+| `ATTACHMENT_LOCAL_DIR` | ConfigMap | `/tmp/devflow-attachments` | `local`일 때 저장 경로. 온프렘에서 재시작 후에도 남기려면 PVC를 마운트하고 그 경로로 (읽기 전용 루트 파일시스템이면 필수) |
+| `ATTACHMENT_MAX_FILE_SIZE` | ConfigMap | `10MB` | 업로드 크기 제한. 앞단 프록시(Nginx `client_max_body_size` 등)도 이보다 크게 |
 | `DEPLOY_WEBHOOK_TOKEN` | **Secret** | (없음 = 거절) | 서버 공용 배포 기록 토큰(운영자용). **보통은 화면에서 발급한 프로젝트 토큰을 CI에 넣으므로 비워도 됨** |
 | `ALERTMANAGER_WEBHOOK_TOKEN` | **Secret** | (없음 = 거절) | 서버 공용 Alertmanager 토큰(운영자용). 위와 같음 |
 
@@ -247,3 +251,4 @@ DevFlow 운영 화면은 사용자가 등록한 Prometheus에 아래 지표를 �
 |---|---|
 | 2026-10-19 | 최초 작성 (M3 온프렘 배포 지원, #37 분담) |
 | 2026-10-19 | 온프렘 구성 반영: DB 최소 권한(A안)·복원 시 테이블 소유자 주의, 프로필 차이, 폐지 변수, 7장 필요 지표 |
+| 2026-10-27 | 첨부파일 저장소 변수(`ATTACHMENT_*`) 추가 |
