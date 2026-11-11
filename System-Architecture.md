@@ -17,7 +17,7 @@
 
 ## 개요
 
-![DevFlow 3차 시스템 아키텍처](./docs/images/architecture-3rd.png)
+![DevFlow 3차 시스템 아키텍처](https://github.com/Team-likelion-3rd-Project/likelion-devops-7th-3rd-team02/blob/develop/docs/images/architecture-3rd.png?raw=true)
 
 DevFlow는 **프로젝트 및 업무 관리 기능과 DevOps 배포·운영·모니터링 기능을 통합한 웹 플랫폼**입니다.
 
