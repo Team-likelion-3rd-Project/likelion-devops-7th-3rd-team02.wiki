@@ -14,8 +14,8 @@
 - **[ON1 온프레미스 설계](https://github.com/Team-likelion-3rd-Project/likelion-devops-7th-3rd-team02/wiki/ON1%E2%80%90Onprem%E2%80%90Design)** — 최종 구성·VM/네트워크·GitOps 배포/롤백·백업/복원·장애 대응·검증 근거 (2026-11-11 갱신)
 - **[System Architecture](System-Architecture)** — 전체 구조(온프레미스 → 클라우드 → IaC), 실측 검증 결과
 - **[ERD](ERD)** — DB 스키마
-- **[API Specification](API-Specification)** — API 엔드포인트 명세
-- **[Backend API 구현 목록](Backend-API-구현-목록)** — Backend가 구현할 API 전체와 Frontend 응답 형식, 우선순위·구현 순서
+- **[API Specification](API-Specification)** — 최종 엔드포인트·권한 목록, 오류 코드
+- **[Backend API 구현 목록](Backend-API-구현-목록)** — 구현한 API 50개의 최종 현황, 요청·응답 형식, 클라우드 연결·첨부파일·파이프라인 단계 규칙
 
 ### 운영
 - **[배포 가이드](배포-가이드)** — 배포 정책, 롤백 정책

@@ -6,7 +6,8 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 |------|------|
 | 기준 코드 | `develop` `f6966da` (Backend 2차 구현 + Frontend 3차 화면, PR #13) |
 | 근거 자료 | Frontend 호출 코드 `frontend/src/api/*.ts`, 응답 타입 `frontend/src/types/*.ts`, 목 응답 `frontend/src/mocks/*.ts` · 화면설계서 `docs/frontend/Frontend_Design_Phase3.md` (3차 Issue #5, #12) · 2차 레포 Issue #147 `[DOCS] 3차 기획 논의` · Wiki [API Specification](API-Specification), [ERD](ERD) · **화면 시안 6장**(로그인, 대시보드, CI/CD, 프로젝트 만들기, 작업 보드, 모니터링 — 2026-10-14 공유) |
-| 작성 | @alberione1110 (2026-10-14 최초, 같은 날 시안 대조 반영) |
+| 작성 | @alberione1110 (2026-10-14 최초, 2026-11-12 최종 갱신) |
+| 최종 상태 | `develop` `f9e5be2` 기준 API **50개 구현 완료**, Flyway V1~V8, 단위 테스트 104개 + Compose 통합 테스트 22단계. 아래 "구현 현황" 표가 최종 상태이고, 1~13장의 설계 메모는 결정 과정 기록으로 남겨 둡니다 |
 
 > **원칙: Frontend가 이미 구현한 형식을 계약으로 삼습니다.**
 > Frontend 화면 6종이 목 데이터로 완성되어 있으므로, 경로·필드명·상태 값은 Frontend 코드에 맞추고 Backend가 그 형식으로 응답합니다. Frontend 변경이 필요한 곳은 [7장](#7-frontend-변경-요청)에 따로 적었습니다.
@@ -15,7 +16,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 
 ---
 
-## 구현 현황 (2026-10-15)
+## 구현 현황 (최종, 2026-11-12)
 
 | 묶음 | API | 상태 |
 |------|-----|------|
@@ -23,9 +24,17 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | BE-A | P1~P3 `role`, T1 검색·필터·정렬·페이지, T2·T3 이슈·PR 필드(null), T4 업무 수정, Flyway V1·V2 | ✅ PR #19 |
 | BE-B | D1 배포 이력, D3 배포 기록 Webhook, I1~I3·I6·I7 장애, I5 Alertmanager, 자동 해결, Flyway V3·V4 | ✅ PR #23 |
 | BE-C | K1·K2, O1, E1~E3, C1 파이프라인(GitHub Actions), G1·G2 저장소 연결, L2(항상 null), D1 `health`, 외부 조회 캐시, Flyway V5 | ✅ PR #24 |
-| BE-D | X1~X3 소셜 로그인 | ✅ PR #27 |
-| BE-E | E4 DB, E5 로드밸런서 (AWS는 SDK 읽기 전용, 온프렘은 Prometheus) | 🔄 PR #28 (CI 통과, 승인 대기) |
-| BE-F | **프로젝트별 클라우드 연결** CL1~CL5, Webhook 토큰 WT1·WT2, 운영 상태 API를 프로젝트 환경 기준으로 변경 ([14장](#14-프로젝트별-클라우드-연결-확정안-2026-10-17)), Flyway V7 | ⏳ 10/18~19 |
+| BE-D | X1~X3 소셜 로그인 (GitHub·Google, 1회용 code 교환), Flyway V6 | ✅ PR #27 |
+| BE-E | E4 DB, E5 로드밸런서 (AWS는 AssumeRole 읽기 전용, 온프렘은 Prometheus) | ✅ PR #28 |
+| BE-F | **프로젝트별 클라우드 연결** CL1~CL5, Webhook 토큰 WT1·WT2, 운영 상태 API를 프로젝트 환경 기준으로 변경 ([14장](#14-프로젝트별-클라우드-연결-확정안-2026-10-17)), Flyway V7 | ✅ PR #31 |
+| T6·T7 | 담당자 해제(`assigneeId: null`), 업무 삭제 | ✅ PR #33 |
+| 캐시 안정화 | Redis 실패 시 30초간 메모리 캐시로 우회, 경고 로그 1회 (모니터링 요약 10.3초 → 약 1초) | ✅ PR #44 #47 |
+| BE-G | **업무 첨부파일** A1~A4 ([15장](#15-업무-첨부파일-a1a4-2026-10-27)), Flyway V8 / A5 스트리밍 다운로드·저장 실패 시 정리·`memory` 저장소(@KimMinHo-02) | ✅ PR #62 / #78 |
+| BE-H | p95용 히스토그램, D3 `pipelineId` 없는 재전송 중복 방지, 종료 중 Pod `Terminating` 표시 | ✅ PR #64 |
+| 품질 | Spring Boot 3.5.16 (Trivy CRITICAL 10 → 6), k6 스크립트 4종 + CI smoke, 배포 후 API 점검 스크립트 | ✅ PR #56 #65 / `scripts/aws-api-check.mjs` |
+| C1 개선 | 파이프라인 단계를 **Step 실행 결과 단위**로 배정 (실행 안 된 배포가 성공으로 보이던 문제, [16장](#16-c1-파이프라인-단계-배정-규칙-최종-2026-11-05)) | ✅ PR #88 |
+
+**구현하지 않은 항목**: 프로젝트 수정·삭제, 팀원 제거·역할 변경, 프로필 수정, 토큰 갱신·로그아웃, GitHub 이슈·PR 연동(G3~G5), GitLab 연결(L1, L2는 항상 `null`), 비용 조회(E6). 이유는 아래 범위 결정 표를 참고합니다.
 
 **범위 결정 (2026-10-14~15)**
 
@@ -34,7 +43,7 @@ DevFlow는 프로젝트·업무 관리와 **GitHub 개발 활동 → CI/CD → �
 | ⛔ E6 비용 조회 제외 | Cost Explorer 최대 24시간 지연(현재 상태 화면과 맞지 않음), 호출당 요금, 프로젝트별 분리에 전 리소스 태깅 선행 필요, `ce:*` 권한이 최소 권한과 충돌 → 발표에서 Cost Explorer·태깅 전략으로 설명 |
 | ⛔ G3~G5 이슈·PR 연동 제외 | 3차 차별점(배포·운영 상태)과 거리, Webhook 서명·동기화 등 보안·구현 부담, 일정. 업무의 `issue`·`pullRequest`는 `null`로 형식만 유지 |
 | ✅ G1·G2 저장소 연결은 최소 구현 | C1이 GitHub Actions를 조회하려면 저장소가 필요. `owner/repo`만 저장, 토큰은 서버 공용 `GITHUB_TOKEN` |
-| ✅ C1 = GitHub Actions, L1 없음 | 3차 M3 CI 기준. Job 이름 키워드로 BUILD·TEST·IMAGE·VERIFY·DEPLOY 배정. L2는 화면이 깨지지 않게 항상 `null` |
+| ✅ C1 = GitHub Actions, L1 없음 | 3차 M3 CI 기준. BUILD·TEST·IMAGE·VERIFY·DEPLOY 5단계로 배정(최종 규칙은 [16장](#16-c1-파이프라인-단계-배정-규칙-최종-2026-11-05): Step 단위). L2는 화면이 깨지지 않게 항상 `null` |
 | ✅ K1·K2·E2·E3는 Prometheus 경유 | Kubernetes API 대신 kube-state-metrics·node-exporter 지표 조회 → Backend에 클러스터 조회 권한(ServiceAccount Role) 불필요, 환경마다 Prometheus 주소 하나로 처리. 스크레이프 주기(약 30초)만큼 늦을 수 있어 `collectedAt`으로 표시 |
 | ✅ 장애에 `environment` 추가 | E1 환경별 열린 장애 수·health 판정 |
 
@@ -1171,6 +1180,7 @@ E1 `reason` 전체: `null` / `NOT_CONNECTED`(Prometheus 미연결) / `UNREACHABL
 | A2 | 업로드 | POST | `/api/projects/{projectId}/tasks/{taskId}/attachments` | 팀원 | 201 `AttachmentResponse` |
 | A3 | 다운로드 주소 | GET | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/download` | 팀원 | `{ url, expiresAt }` |
 | A4 | 삭제 | DELETE | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}` | 올린 사람 또는 OWNER | `data: null` |
+| A5 | 파일 직접 받기 | GET | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}` | 팀원 | 파일 본문 스트리밍 (`Content-Disposition: attachment`, `no-store`). A3 주소를 쓸 수 없을 때의 대안 (#78) |
 
 ### 15.1 A2 업로드
 - `Content-Type: multipart/form-data`, 파트 이름 **`file`** 하나 (여러 개는 한 번에 하나씩)
@@ -1201,6 +1211,8 @@ E1 `reason` 전체: `null` / `NOT_CONNECTED`(Prometheus 미연결) / `UNREACHABL
 
 ### 15.4 동작 규칙
 - 업무를 삭제(T7)하면 첨부파일도 저장소 파일까지 함께 지운다.
+- 업로드 중 DB 저장이 실패하면 이미 올린 저장소 파일을 지운다(#78).
+- 저장소 `memory`(기본값)는 테스트용이다. 레플리카가 2개 이상이면 `s3` 또는 PVC를 붙인 `local`을 쓴다.
 - 저장 위치(키): `projects/{projectId}/tasks/{taskId}/{uuid}` — 원래 파일 이름은 DB에만 둔다.
 - AWS 설정: `ATTACHMENT_STORAGE=s3`, `ATTACHMENT_S3_BUCKET`, `ATTACHMENT_S3_REGION`, Backend IRSA에 버킷 `/*` 대상 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject` ([Backend-배포-설정](Backend-배포-설정) 1.2)
 
@@ -1234,6 +1246,23 @@ export const deleteAttachment = (projectId: number | string, taskId: number | st
   api.delete<ApiResponse<null>>(`/projects/${projectId}/tasks/${taskId}/attachments/${attachmentId}`)
 ```
 - `FormData`를 넘기면 axios가 `Content-Type`(boundary 포함)을 직접 정하므로 헤더를 지정하지 않는다.
+
+## 16. C1 파이프라인 단계 배정 규칙 (최종, 2026-11-05)
+
+`GithubActionsMapper`가 GitHub Actions의 Job·Step 결과를 화면의 5단계(BUILD·TEST·IMAGE·VERIFY·DEPLOY)로 나누는 규칙입니다. 처음에는 **Job 이름**에 든 단어로 나눴는데, `Verify branch and deployment settings`(사전 검사)가 DEPLOY 성공으로, `Build and publish to S3 + CloudFront`(AWS 인증 실패)가 BUILD·IMAGE 실패로 보이는 문제가 있었습니다(@cheesemango1 제보, #88에서 수정).
+
+| 규칙 | 내용 |
+|---|---|
+| Step 우선 | Job에 Step 정보가 있으면 **Step 이름**으로 단계를 정한다. `Set up job`, `Complete job`, `Post …`는 제외 |
+| 단어 단위 비교 | 이름을 단어로 나눠 키워드와 같은지 본다 (`deployment` ≠ `deploy`) |
+| 키워드 | BUILD `build`·`compile` / TEST `test`·`tests` / IMAGE `image`·`images`·`docker`·`ghcr`·`ecr`·`publish` / VERIFY `verify`·`scan`·`smoke`·`lint`·`check`·`trivy`·`security`·`require` / DEPLOY `deploy`·`release`·`argo`·`gitops`·`rollout`·`s3`·`cloudfront`·`aws`·`kubectl`·`helm` |
+| 키워드 없는 Step | `Checkout`, `Install` 등은 같은 Job의 **다음** 키워드 Step 단계를 따른다(없으면 이전) |
+| 건너뛴 Step | `skipped`는 같은 단계에 다른 Step이 있으면 집계에서 뺀다. 모두 건너뛰었으면 `PENDING` |
+| Step 정보 없음 | 대기 중인 Job 등은 기존처럼 Job 이름으로 배정 (한 Job이 여러 단계에 걸칠 수 있음) |
+
+실제 실행 결과로 확인: Deploy Frontend 실패 실행 → BUILD 성공 · VERIFY 성공 · **DEPLOY 실패** (실제와 일치).
+
+---
 
 ## 13. Backend 추가 개발 항목 (API 외)
 
@@ -1297,6 +1326,7 @@ API를 만들기 위해 함께 개발해야 하는 내부 구조, 설정, 데이
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-11-12 | **최종 갱신**: 구현 현황을 최종 상태로(BE-E~H, T6·T7, 캐시 안정화, 품질), 구현하지 않은 항목 정리, A5 스트리밍 다운로드·업로드 실패 정리(#78), **16장 C1 단계 배정 규칙**(#88) | @alberione1110 |
 | 2026-10-27 | **15장 업무 첨부파일** 추가: A1~A4, 업로드 10MB·업무당 20개, 다운로드는 5분짜리 주소(S3 presigned / 로컬 서명), 업무 삭제 시 정리, FE 타입 | @alberione1110 |
 | 2026-10-17 | **14장 프로젝트별 클라우드 연결** 추가: 환경 설정 CL1~CL5, 프로젝트 Webhook 토큰 WT1·WT2, 운영 상태 API를 서버 설정 대신 프로젝트 환경 기준으로(연결 전 404 `CLOUD_NOT_CONNECTED`, E1 `[]`·`NOT_CONNECTED`), 보안 규칙(암호화·AssumeRole·SSRF 차단). 12.1 일부 대체 | @alberione1110 |
 | 2026-10-17 | BE-D 소셜 로그인 구현 메모(X1~X3), E4·E5 응답 형식 확정·구현(12.5, 12.6: AWS는 RDS·ALB, 온프렘은 Prometheus) | @alberione1110 |

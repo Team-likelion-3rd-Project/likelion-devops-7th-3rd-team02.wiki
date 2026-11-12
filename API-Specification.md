@@ -2,88 +2,102 @@
 
 | 항목 | 내용 |
 |------|------|
-| 서비스 | DevFlow Backend (Spring Boot 3.5, Java 21) — 인증, 사용자, 프로젝트, 프로젝트 팀원, 업무(Task) + 3차 DevOps 연동(GitHub, GitLab CI/CD, 배포, Kubernetes, 모니터링, 장애) |
-| 인증 | JWT Bearer Token (`Authorization: Bearer {accessToken}`). 인증 불필요: `/api/auth/**`, `/actuator/health/**`, `/actuator/prometheus`, Swagger(`/swagger-ui/**`, `/v3/api-docs/**`) |
+| 서비스 | DevFlow Backend (Spring Boot 3.5, Java 21) — 인증, 사용자, 프로젝트, 팀원, 업무·첨부파일 + 3차 DevOps 연동(GitHub Actions, 배포, Kubernetes, 모니터링, 장애, 프로젝트별 클라우드 연결) |
+| 인증 | JWT Bearer Token (`Authorization: Bearer {accessToken}`). 인증 불필요: `/api/auth/**`, `/oauth2/**`, `/login/oauth2/**`, `/api/attachments/files/**`(서명 주소), `/actuator/health/**`, `/actuator/prometheus`, Swagger. Webhook(`/api/webhooks/**`)은 프로젝트 Webhook 토큰(`Bearer dfw_…`) |
 | Base URL (로컬) | `http://localhost:8080` (Frontend 개발 서버는 `/api`, `/actuator`를 8080으로 프록시) |
-| Base URL (배포) | 프론트와 같은 도메인의 `/api` (Ingress/Nginx 프록시) |
+| Base URL (배포) | AWS `https://devflowlab.net/api` (CloudFront → ALB → EKS), 온프렘 `http://devflow.onprem.test:30080/api` |
 | 데이터 형식 | JSON (`Content-Type: application/json`), UTF-8 |
 | API 문서 (Swagger) | `/swagger-ui.html`, OpenAPI JSON `/v3/api-docs` |
 
-> **문서 기준**
-> - ✅ 구현 API는 `develop` 브랜치 코드(`858bdad`) 기준이며, 필드명·검증 규칙·오류 코드를 코드와 1:1로 대조했습니다.
-> - 3차 API는 2차 레포 Issue #147 `[DOCS] 3차 기획 논의`(Backend 추가 개발 범위, Frontend 추가 건의와 Backend 확인 결과)와 3차 Frontend 화면설계서(3차 Issue #5) 6장을 기준으로 정리했습니다.
-> - 3차 API의 경로와 필드는 **설계안**입니다. 구현하면서 바뀌면 이 문서를 먼저 수정합니다.
+> **문서 기준 (최종, 2026-11-12)**
+> - 0장 API 목록은 `develop` `f9e5be2`의 컨트롤러 50개 엔드포인트를 그대로 옮긴 **최종 목록**입니다.
+> - 요청·응답 형식의 기준은 [Backend API 구현 목록](Backend-API-구현-목록)입니다. 이 문서 2~8장의 3차 설계안과 다르면 구현 목록을 따릅니다.
+> - 2~8장 제목의 상태 표시는 최종 결과로 바꿨습니다(✅ 구현, ⛔ 미구현·범위 제외). 설계 당시 본문은 기록으로 남겨 두었습니다.
 > - 2차 Wiki의 [API 명세서](API-명세서)는 2차 초안이며 실제 구현과 다른 부분이 있습니다(12장).
-> - **3차 API의 요청·응답 형식은 [Backend API 구현 목록](Backend-API-구현-목록)이 우선합니다.** (Frontend 3차 구현 PR #13 기준으로 확정, 2026-10-14) 이 문서의 3차 설계안(6.2 추가 필드, 8장)과 다르면 구현 목록을 따릅니다.
 
 ---
 
-## 0. API 목록
+## 0. API 목록 (최종)
 
-상태 표시: ✅ 구현 · 🔴 P0 · 🟠 P1 · 🟡 P2 · ⚪ P3(선택) · ⏸ 후순위 · ❌ 3차 제외
+권한: 공개 = 인증 불필요 · 로그인 = JWT · 팀원 = 프로젝트 팀원 · OWNER = 프로젝트 소유자 · 토큰 = 프로젝트 Webhook 토큰
 
-### 0.1 애플리케이션 API
+### 0.1 공통 · 인증 · 사용자
+| Method | Path | 설명 | 권한 | ID |
+|---|---|---|---|---|
+| GET | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | 헬스체크·Probe | 공개 | — |
+| GET | `/actuator/prometheus` | 지표 수집 | 공개 | — |
+| POST | `/api/auth/signup` | 회원가입 | 공개 | — |
+| POST | `/api/auth/login` | 로그인 (Access Token 발급) | 공개 | — |
+| GET | `/oauth2/authorization/{github\|google}` | 소셜 로그인 시작 (Spring Security) | 공개 | X1 |
+| POST | `/api/auth/oauth/token` | 소셜 로그인 1회용 code → Access Token | 공개 | X3 |
+| GET | `/api/users/me` | 내 정보 | 로그인 | — |
+| GET | `/api/users/me/incidents` | 내 모든 프로젝트의 장애 (`openCount`) | 로그인 | I7 |
 
-| 구분 | Method | Path | 설명 | 인증 | 상태 |
-|------|--------|------|------|------|------|
-| 헬스체크 | GET | `/actuator/health/liveness` | Liveness Probe | X | ✅ |
-| 헬스체크 | GET | `/actuator/health/readiness` | Readiness Probe | X | ✅ |
-| 헬스체크 | GET | `/actuator/health` | 전체 상태 | X | ✅ |
-| 메트릭 | GET | `/actuator/prometheus` | Prometheus 수집 | X | ✅ |
-| 인증 | POST | `/api/auth/signup` | 회원가입 | X | ✅ |
-| 인증 | POST | `/api/auth/login` | 로그인 (Access Token 발급) | X | ✅ |
-| 인증 | POST | `/api/auth/refresh` | 토큰 갱신 | X | 🟡 |
-| 인증 | POST | `/api/auth/logout` | 로그아웃 | O | 🟡 |
-| 인증 | GET | `/api/auth/oauth/github/authorize`, `/callback` | GitHub 계정 로그인 | X | ⚪ |
-| 사용자 | GET | `/api/users/me` | 내 정보 조회 | O | ✅ |
-| 사용자 | PATCH | `/api/users/me` | 프로필 수정 | O | 🟡 |
-| 프로젝트 | POST | `/api/projects` | 프로젝트 생성 | O | ✅ |
-| 프로젝트 | GET | `/api/projects` | 참여 프로젝트 목록 | O | ✅ |
-| 프로젝트 | GET | `/api/projects/{projectId}` | 프로젝트 상세 | O | ✅ (3차: 응답에 `role` 추가 🔴) |
-| 프로젝트 | PATCH | `/api/projects/{projectId}` | 프로젝트 수정 | O | 🔴 |
-| 프로젝트 | DELETE | `/api/projects/{projectId}` | 프로젝트 삭제 | O | 🔴 |
-| 팀원 | POST | `/api/projects/{projectId}/members` | 팀원 등록 | O | ✅ |
-| 팀원 | GET | `/api/projects/{projectId}/members` | 팀원 목록 | O | ✅ |
-| 팀원 | DELETE | `/api/projects/{projectId}/members/{memberId}` | 팀원 제거 | O | 🔴 |
-| 팀원 | PATCH | `/api/projects/{projectId}/members/{memberId}/role` | 역할 변경 | O | 🟡 |
-| 업무 | POST | `/api/projects/{projectId}/tasks` | 업무 생성 | O | ✅ |
-| 업무 | GET | `/api/projects/{projectId}/tasks` | 업무 목록 | O | ✅ (3차: 검색·필터·페이지 🟠) |
-| 업무 | GET | `/api/projects/{projectId}/tasks/{taskId}` | 업무 상세 | O | ✅ |
-| 업무 | PATCH | `/api/projects/{projectId}/tasks/{taskId}` | 업무 제목·내용 수정 | O | 🔴 |
-| 업무 | PATCH | `/api/projects/{projectId}/tasks/{taskId}/status` | 업무 상태 변경 | O | ✅ |
-| 업무 | PATCH | `/api/projects/{projectId}/tasks/{taskId}/assignee` | 담당자 변경 | O | ✅ |
-| 업무 | DELETE | `/api/projects/{projectId}/tasks/{taskId}` | 업무 삭제 | O | 🔴 |
+### 0.2 프로젝트 · 팀원 · 업무 · 첨부
+| Method | Path | 설명 | 권한 | ID |
+|---|---|---|---|---|
+| POST | `/api/projects` | 프로젝트 생성 (만든 사람이 OWNER) | 로그인 | — |
+| GET | `/api/projects` | 참여 프로젝트 목록 (`role` 포함) | 로그인 | P1 |
+| GET | `/api/projects/{projectId}` | 프로젝트 상세 | 팀원 | P2 |
+| POST | `/api/projects/{projectId}/members` | 팀원 등록 (이메일) | OWNER | — |
+| GET | `/api/projects/{projectId}/members` | 팀원 목록 | 팀원 | — |
+| POST | `/api/projects/{projectId}/tasks` | 업무 생성 | 팀원 | — |
+| GET | `/api/projects/{projectId}/tasks` | 업무 목록 (검색·필터·정렬·페이지, `statusCounts`) | 팀원 | T1 |
+| GET | `/api/projects/{projectId}/tasks/{taskId}` | 업무 상세 | 팀원 | — |
+| PATCH | `/api/projects/{projectId}/tasks/{taskId}` | 업무 수정 | 팀원 | T4 |
+| PATCH | `/api/projects/{projectId}/tasks/{taskId}/status` | 상태 변경 | 팀원 | — |
+| PATCH | `/api/projects/{projectId}/tasks/{taskId}/assignee` | 담당자 변경·해제(`null`) | 팀원 | T6 |
+| DELETE | `/api/projects/{projectId}/tasks/{taskId}` | 업무 삭제 (첨부파일 함께 삭제) | OWNER·담당자 | T7 |
+| GET | `/api/projects/{projectId}/tasks/{taskId}/attachments` | 첨부 목록 | 팀원 | A1 |
+| POST | `/api/projects/{projectId}/tasks/{taskId}/attachments` | 첨부 업로드 (multipart `file`, 10MB, 업무당 20개) | 팀원 | A2 |
+| GET | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}/download` | 다운로드 주소 (5분, S3 presigned 또는 서명 주소) | 팀원 | A3 |
+| GET | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}` | 파일 직접 받기 (스트리밍) | 팀원 | A5 |
+| DELETE | `/api/projects/{projectId}/tasks/{taskId}/attachments/{attachmentId}` | 첨부 삭제 | 올린 사람·OWNER | A4 |
+| GET | `/api/attachments/files/{token}` | 서명 주소로 파일 받기 (local·memory 저장소) | 공개(서명) | — |
 
-### 0.2 3차 DevOps 연동 API
+### 0.3 DevOps 연동 · 운영 상태
+| Method | Path | 설명 | 권한 | ID |
+|---|---|---|---|---|
+| POST | `/api/projects/{projectId}/integrations/github` | GitHub 저장소 연결 | OWNER | G1 |
+| GET | `/api/projects/{projectId}/github/repository` | 연결 저장소 조회 (없으면 `null`) | 팀원 | G2 |
+| GET | `/api/projects/{projectId}/integrations/gitlab` | GitLab 연결 (항상 `null`, 화면 호환용) | 팀원 | L2 |
+| GET | `/api/projects/{projectId}/cicd/pipelines` | GitHub Actions 파이프라인 + 5단계 | 팀원 | C1 |
+| GET | `/api/projects/{projectId}/deployments` | 배포 이력 | 팀원 | D1 |
+| GET | `/api/projects/{projectId}/environments` | 환경 목록·요약 (`health`) | 팀원 | E1 |
+| GET | `/api/projects/{projectId}/k8s/deployments` | Deployment 상태 | 팀원 | K1 |
+| GET | `/api/projects/{projectId}/k8s/pods` | Pod 목록 | 팀원 | K2 |
+| GET | `/api/projects/{projectId}/k8s/nodes` | 노드 상태 | 팀원 | E2 |
+| GET | `/api/projects/{projectId}/k8s/hpa` | HPA 상태 | 팀원 | E3 |
+| GET | `/api/projects/{projectId}/cloud/database` | DB 상태 (AWS RDS / Prometheus) | 팀원 | E4 |
+| GET | `/api/projects/{projectId}/cloud/load-balancer` | 로드밸런서 상태 (AWS ALB / Prometheus) | 팀원 | E5 |
+| GET | `/api/projects/{projectId}/monitoring/summary` | 요청 수·오류율·응답 시간(p95)·추이 | 팀원 | O1 |
+| GET | `/api/projects/{projectId}/incidents` | 장애 목록 | 팀원 | I1 |
+| PATCH | `/api/projects/{projectId}/incidents/{incidentId}/ack` | 장애 확인 | 팀원 | I2 |
+| PATCH | `/api/projects/{projectId}/incidents/{incidentId}/assignee` | 장애 담당자 | 팀원 | I3 |
+| PATCH | `/api/projects/{projectId}/incidents/{incidentId}/resolve` | 장애 해결 | 팀원 | I6 |
 
-| 구분 | Method | Path | 설명 | 인증 | 상태 |
-|------|--------|------|------|------|------|
-| GitHub | POST | `/api/projects/{projectId}/integrations/github` | 저장소 연결 | O | 🟠 |
-| GitHub | GET | `/api/projects/{projectId}/github/repository` | 연결 저장소 조회 | O | 🟠 |
-| GitHub | GET | `/api/projects/{projectId}/github/issues` | 이슈 목록 | O | 🟠 |
-| GitHub | POST | `/api/projects/{projectId}/github/issues/{issueNumber}/tasks` | 이슈 → 업무 변환 | O | 🟠 |
-| GitHub | GET | `/api/projects/{projectId}/github/pulls` | PR 목록 | O | 🟠 (3차 화면 미사용) |
-| GitHub | GET | `/api/projects/{projectId}/github/commits` | 커밋 목록 | O | 🟠 (3차 화면 미사용) |
-| GitHub | GET | `/api/projects/{projectId}/github/branches` | 브랜치 목록 | O | 🟠 (3차 화면 미사용) |
-| GitHub | POST | `/api/webhooks/github` | Webhook 수신 (GitHub 서버 전용) | 서명 검증 | 🟠 |
-| GitLab | POST | `/api/projects/{projectId}/integrations/gitlab` | GitLab 프로젝트 연결 | O | 🟠 |
-| GitLab | GET | `/api/projects/{projectId}/integrations/gitlab` | 연결 조회 | O | 🟠 |
-| GitLab | DELETE | `/api/projects/{projectId}/integrations/gitlab` | 연결 해제 | O | 🟠 (3차 화면 미사용) |
-| CI/CD | GET | `/api/projects/{projectId}/cicd/pipelines` | 파이프라인 목록 | O | 🟠 |
-| CI/CD | GET | `/api/projects/{projectId}/cicd/pipelines/{pipelineId}` | 파이프라인 상세 | O | 🟠 |
-| 배포 | GET | `/api/projects/{projectId}/deployments` | 배포 이력 | O | 🟠 |
-| 배포 | GET | `/api/projects/{projectId}/deployments/{deploymentId}` | 배포 상세 | O | 🟠 |
-| Kubernetes | GET | `/api/projects/{projectId}/k8s/deployments` | Deployment 상태 | O | 🟠 |
-| Kubernetes | GET | `/api/projects/{projectId}/k8s/pods` | Pod 목록 | O | 🟠 |
-| 모니터링 | GET | `/api/projects/{projectId}/monitoring/summary` | 요약 지표·추이 | O | 🟠 |
-| 장애 | GET | `/api/projects/{projectId}/incidents` | 장애 목록 | O | 🟠 |
-| 장애 | GET | `/api/projects/{projectId}/incidents/{incidentId}` | 장애 상세 | O | 🟠 |
-| 장애 | PATCH | `/api/projects/{projectId}/incidents/{incidentId}/ack` | 장애 확인 | O | 🟠 |
-| 장애 | PATCH | `/api/projects/{projectId}/incidents/{incidentId}/assignee` | 장애 담당자 변경 | O | 🟠 |
-| CI/CD | — | 파이프라인 수동 승인 실행 | 조회 전용으로 진행 | — | ⏸ |
-| 배포 | — | DevFlow에서 롤백 실행 | 조회 전용으로 진행 | — | ⏸ |
-| 연동 | POST | `/api/projects/{projectId}/integrations/slack` | Slack 알림 | O | ⚪ |
-| 인증 | — | 휴대폰 인증, SMS, 이메일 비밀번호 재설정 | 외부 발송 인프라 필요 | — | ❌ |
+### 0.4 프로젝트별 클라우드 연결 · Webhook
+| Method | Path | 설명 | 권한 | ID |
+|---|---|---|---|---|
+| GET | `/api/projects/{projectId}/cloud/environments` | 환경 목록 (OWNER에게 신뢰 정책 값) | 팀원 | CL1 |
+| POST | `/api/projects/{projectId}/cloud/environments` | 환경 등록 (Prometheus·Kubernetes·AWS 역할) | OWNER | CL2 |
+| PUT | `/api/projects/{projectId}/cloud/environments/{environmentId}` | 환경 수정 | OWNER | CL3 |
+| DELETE | `/api/projects/{projectId}/cloud/environments/{environmentId}` | 환경 삭제 | OWNER | CL4 |
+| POST | `/api/projects/{projectId}/cloud/environments/{environmentId}/test` | 연결 확인 | OWNER | CL5 |
+| GET | `/api/projects/{projectId}/webhook-tokens` | 토큰 목록 (원문 없음) | OWNER | WT1 |
+| POST | `/api/projects/{projectId}/webhook-tokens/{deployment\|alertmanager}` | 토큰 발급·재발급 (원문 1회 표시) | OWNER | WT2 |
+| POST | `/api/webhooks/deployments` | 배포 기록 수신 (Argo CD PostSync·CI) | 토큰 | D3 |
+| POST | `/api/webhooks/alertmanager` | Alertmanager 알림 수신 → 장애 생성·종료 | 토큰 | I5 |
+
+### 0.5 구현하지 않은 API (범위 제외)
+| API | 이유 |
+|---|---|
+| 프로젝트 수정·삭제, 팀원 제거·역할 변경, 프로필 수정 | 화면 없음, 3차 차별점(배포·운영 상태) 우선 |
+| 토큰 갱신·로그아웃 | Access Token 1시간, 로그아웃은 Frontend 토큰 삭제로 처리 |
+| GitHub 이슈·PR·커밋·브랜치, GitHub Webhook (G3~G5) | 차별점과 거리, Webhook 서명·동기화 부담 (2026-10-14 결정) |
+| GitLab 연결 (L1) | 3차 CI를 GitHub Actions로 결정. L2는 항상 `null` |
+| 파이프라인·배포·장애 상세, 파이프라인 승인·롤백 실행 | 목록에 필요한 값을 모두 포함, DevFlow는 조회 전용 |
+| 비용 조회 (E6) | Cost Explorer 지연·요금·태깅 선행 필요 |
 
 ---
 
@@ -281,7 +295,7 @@ Prometheus 형식 메트릭입니다. 모든 메트릭에 `application="devflow-
 | 400 | INVALID_REQUEST | 이메일·비밀번호 누락, 이메일 형식 오류 |
 | 401 | INVALID_CREDENTIALS | 이메일이 없거나 비밀번호가 틀림 (보안상 구분하지 않음) |
 
-### 2.3 `POST /api/auth/refresh` — 토큰 갱신 🟡 P2 (설계안)
+### 2.3 `POST /api/auth/refresh` — 토큰 갱신 ⛔ 미구현
 
 Refresh Token으로 새 Access Token을 발급합니다. 2차에서 확인된 "같은 브라우저 여러 탭 로그인 시 토큰 덮어쓰기" 문제 개선(Issue #147 4-12)과 함께 진행합니다.
 
@@ -289,7 +303,7 @@ Refresh Token으로 새 Access Token을 발급합니다. 2차에서 확인된 "�
 - 응답: `accessToken`, `tokenType`
 - 오류: 만료·폐기된 Refresh Token → 401 `INVALID_REFRESH_TOKEN`(안)
 
-### 2.4 `POST /api/auth/logout` — 로그아웃 🟡 P2 (설계안)
+### 2.4 `POST /api/auth/logout` — 로그아웃 ⛔ 미구현
 
 Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 저장된 토큰만 삭제합니다.
 
@@ -321,7 +335,7 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 | 403 | (본문 없음) | 토큰 없음·만료·위조 |
 | 404 | NOT_FOUND | 토큰은 유효하지만 사용자가 삭제됨 |
 
-### 3.2 `PATCH /api/users/me` — 프로필 수정 🟡 P2 (설계안)
+### 3.2 `PATCH /api/users/me` — 프로필 수정 ⛔ 미구현
 
 | 파라미터 | 위치 | 타입 | 필수 | 설명 |
 |----------|------|------|------|------|
@@ -436,7 +450,7 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 
 > 3차 🔴: 응답에 현재 사용자의 `role`(`OWNER`/`MEMBER`)을 추가합니다. Frontend는 이 값으로 수정·삭제·팀원 관리 버튼을 제어합니다(화면설계서 2.3).
 
-### 4.4 `PATCH /api/projects/{projectId}` — 프로젝트 수정 🔴 P0 (설계안)
+### 4.4 `PATCH /api/projects/{projectId}` — 프로젝트 수정 ⛔ 미구현
 
 | 파라미터 | 위치 | 타입 | 필수 | 설명 |
 |----------|------|------|------|------|
@@ -447,7 +461,7 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 - 응답 (200 OK): 4.3과 같은 형태 (`role` 포함)
 - 오류: 400 `INVALID_REQUEST`, 403 `FORBIDDEN`, 404 `NOT_FOUND`
 
-### 4.5 `DELETE /api/projects/{projectId}` — 프로젝트 삭제 🔴 P0 (설계안)
+### 4.5 `DELETE /api/projects/{projectId}` — 프로젝트 삭제 ⛔ 미구현
 
 - 권한: OWNER
 - 응답: `204 No Content` 또는 `200 OK` + `data: null` (팀에서 하나로 통일 필요, [10장](#10-후속-논의-항목))
@@ -519,13 +533,13 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 |------|------|------|
 | 403 | FORBIDDEN | 프로젝트 팀원이 아님. **프로젝트가 없어도 403** (팀원 여부를 먼저 확인함) |
 
-### 5.3 `DELETE /api/projects/{projectId}/members/{memberId}` — 팀원 제거 🔴 P0 (설계안)
+### 5.3 `DELETE /api/projects/{projectId}/members/{memberId}` — 팀원 제거 ⛔ 미구현
 
 - 권한: OWNER. OWNER 자신은 제거할 수 없음 → 400 `CANNOT_REMOVE_OWNER`(안)
 - 제거된 팀원이 담당자인 업무는 `assignee_id`를 `null`로 바꿉니다.
 - 응답: 4.5와 같은 방식 / 오류: 403 `FORBIDDEN`, 404 `PROJECT_MEMBER_NOT_FOUND`
 
-### 5.4 `PATCH /api/projects/{projectId}/members/{memberId}/role` — 역할 변경 🟡 P2 (설계안)
+### 5.4 `PATCH /api/projects/{projectId}/members/{memberId}/role` — 역할 변경 ⛔ 미구현
 
 | 파라미터 | 위치 | 타입 | 필수 | 설명 |
 |----------|------|------|------|------|
@@ -700,7 +714,7 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 
 > 담당자 지정 해제(`null`)는 현재 지원하지 않습니다(`assigneeId` 필수).
 
-### 6.6 `PATCH /api/projects/{projectId}/tasks/{taskId}` — 업무 수정 🔴 P0 (설계안)
+### 6.6 `PATCH /api/projects/{projectId}/tasks/{taskId}` — 업무 수정 ✅ (T4, 형식은 구현 목록)
 
 2차 Frontend에는 화면이 있지만 Backend API가 없어 새로고침하면 원래대로 돌아가는 문제를 해결합니다. 엔티티에는 `Task.update(title, description)` 메서드가 이미 있습니다.
 
@@ -713,7 +727,7 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 - 응답 (200 OK): 6.1과 같은 형태
 - 오류: 400 `INVALID_REQUEST`, 403 `FORBIDDEN`, 404 `TASK_NOT_FOUND`
 
-### 6.7 `DELETE /api/projects/{projectId}/tasks/{taskId}` — 업무 삭제 🔴 P0 (설계안)
+### 6.7 `DELETE /api/projects/{projectId}/tasks/{taskId}` — 업무 삭제 ✅ (T7, OWNER·담당자)
 
 - 권한: OWNER는 가능. **MEMBER 삭제 허용 여부는 미정** → 제안: "OWNER 또는 해당 업무의 담당자"
 - 연결된 GitHub 이슈 연결 정보(`external_task_links`)도 함께 삭제
@@ -742,7 +756,7 @@ Refresh Token을 폐기합니다. Refresh Token 도입 전에는 Frontend에서 
 
 ---
 
-## 8. 3차 DevOps 연동 API (설계안)
+## 8. 3차 DevOps 연동 API (설계 기록 → 최종은 0.3·0.4)
 
 > ⚠️ 이 장의 경로·필드는 초기 설계안입니다. **실제 구현 형식은 [Backend API 구현 목록](Backend-API-구현-목록) 4~6장**(Frontend 3차 구현 기준)을 따릅니다. 아래의 연동 원칙(인증 정보, 권한 최소화, 캐싱, 장애 격리)은 그대로 유효합니다.
 
@@ -756,7 +770,7 @@ Frontend는 GitHub, GitLab, Kubernetes, Prometheus에 **직접 접근하지 않�
 | 장애 격리 | 외부 호출에 타임아웃을 두고, 실패하면 502 `EXTERNAL_API_ERROR`(안)로 응답해 다른 화면에 영향을 주지 않음 |
 | 실행 기능 | 파이프라인 승인, 롤백 실행은 3차에서 제공하지 않음(조회 전용) |
 
-### 8.1 GitHub 저장소 연동 🟠
+### 8.1 GitHub 저장소 연동 ✅ (연결·조회만, 이슈·PR ⛔)
 
 | Method | Path | 설명 |
 |--------|------|------|
@@ -787,7 +801,7 @@ Frontend는 GitHub, GitLab, Kubernetes, Prometheus에 **직접 접근하지 않�
 
 **커밋·PR 응답**: 작성자 `githubLogin`을 포함하고, DevFlow 팀원과 연결되면 `memberId`도 포함합니다(Issue #147 Backend 확인 결과). 3차 화면에서는 작성자를 표시하지 않습니다.
 
-### 8.2 GitHub Webhook 🟠
+### 8.2 GitHub Webhook ⛔ 미구현
 
 `POST /api/webhooks/github` — GitHub 서버가 호출하는 전용 API (JWT 인증 대신 서명 검증)
 
@@ -806,7 +820,7 @@ Frontend는 GitHub, GitLab, Kubernetes, Prometheus에 **직접 접근하지 않�
 | 연결된 업무 번호가 들어간 브랜치 생성·커밋 (예: `feature/#15-...`, 커밋 메시지 `#15`) | `IN_PROGRESS` |
 | 연결된 PR Merge | `DONE` |
 
-### 8.3 GitLab 프로젝트 연동 🟠
+### 8.3 GitLab 프로젝트 연동 ⛔ 미구현 (L2 조회는 항상 null)
 
 CI/CD 파이프라인을 어느 GitLab 프로젝트에서 조회할지 저장합니다(Frontend 건의 → Backend 확정).
 
@@ -819,7 +833,7 @@ CI/CD 파이프라인을 어느 GitLab 프로젝트에서 조회할지 저장합
 - 연결되지 않은 상태에서 CI/CD API를 호출하면 404 `INTEGRATION_NOT_FOUND`(안) → Frontend는 "연결되지 않은 상태" 화면을 표시합니다.
 - ⚠️ 3차 CI/CD 도구를 GitHub Actions로 바꾸면 이 API는 **GitHub Actions 워크플로 실행 조회**로 대체합니다. 경로(`/cicd/...`)와 응답 형태는 같게 유지해 Frontend 영향이 없도록 합니다.
 
-### 8.4 CI/CD 파이프라인 🟠
+### 8.4 CI/CD 파이프라인 ✅ (GitHub Actions)
 
 | Method | Path | 설명 |
 |--------|------|------|
@@ -840,7 +854,7 @@ CI/CD 파이프라인을 어느 GitLab 프로젝트에서 조회할지 저장합
 | webUrl | String | 원본 파이프라인 링크 |
 | collectedAt | String | 수집 시각 |
 
-### 8.5 배포 이력 🟠
+### 8.5 배포 이력 ✅
 
 `Git Commit SHA → Container Image → Kubernetes Deployment` 관계를 추적합니다.
 
@@ -851,7 +865,7 @@ CI/CD 파이프라인을 어느 GitLab 프로젝트에서 조회할지 저장합
 
 **응답 필드**: `deploymentId`, `environment`(`dev`/`prod`), `service`(`backend`/`frontend`), `commitSha`, `imageTag`, `revision`, `status`(`SUCCEEDED`/`FAILED`/`IN_PROGRESS`/`ROLLED_BACK`), `deployedAt`, `collectedAt`
 
-### 8.6 Kubernetes 상태 🟠
+### 8.6 Kubernetes 상태 ✅ (Prometheus 경유)
 
 | Method | Path | 설명 |
 |--------|------|------|
@@ -865,7 +879,7 @@ CI/CD 파이프라인을 어느 GitLab 프로젝트에서 조회할지 저장합
 - Backend Pod의 ServiceAccount에 namespace 한정 조회 권한만 부여합니다(`pods`, `deployments`의 `get`, `list`).
 - 파드별 CPU·메모리, 파드 로그 조회는 3차에서 제공하지 않습니다.
 
-### 8.7 모니터링 요약 🟠
+### 8.7 모니터링 요약 ✅
 
 `GET /api/projects/{projectId}/monitoring/summary?range=1h`
 
@@ -904,7 +918,7 @@ CI/CD 파이프라인을 어느 GitLab 프로젝트에서 조회할지 저장합
 - 데이터 출처: `Application → Actuator(/actuator/prometheus) → Prometheus → DevFlow Backend`. `series`는 Prometheus Range Query로 만듭니다.
 - `range`가 없으면 `series`는 `null`입니다.
 
-### 8.8 장애 (Incident) 🟠
+### 8.8 장애 (Incident) ✅
 
 Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과 담당자 지정을 합니다.
 
@@ -926,45 +940,49 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 
 ## 9. 상태 코드 전체 요약
 
-### 9.1 현재 구현된 오류 코드 (`global/exception/ErrorCode.java`)
+### 9.1 오류 코드 (최종, `global/exception/ErrorCode.java`)
 
-| 상태 코드 | code | 메시지 | 발생 API |
-|-----------|------|--------|----------|
-| 400 | INVALID_REQUEST | 필드별 검증 메시지 (기본 `잘못된 요청입니다.`) | 모든 요청 body 검증 |
-| 400 | INVALID_TASK_ASSIGNEE | 프로젝트에 참여하지 않은 사용자는 담당자로 지정할 수 없습니다. | 6.5 |
-| 401 | INVALID_CREDENTIALS | 이메일 또는 비밀번호가 올바르지 않습니다. | 2.2 |
-| 401 | UNAUTHORIZED | 인증이 필요합니다. | 정의만 있고 현재 사용하지 않음 |
-| 403 | FORBIDDEN | 접근 권한이 없습니다. | 팀원·OWNER 확인 실패 |
-| 403 | (본문 없음) | — | 토큰 없음·만료·위조 (Spring Security 기본 동작) |
-| 404 | NOT_FOUND | 요청한 리소스를 찾을 수 없습니다. | 프로젝트·사용자 없음 |
-| 404 | PROJECT_MEMBER_NOT_FOUND | 프로젝트 멤버를 찾을 수 없습니다. | 정의만 있고 현재 사용하지 않음 (3차 5.3, 5.4에서 사용) |
-| 404 | TASK_NOT_FOUND | 업무를 찾을 수 없습니다. | 6.3~6.5 |
-| 409 | DUPLICATE_EMAIL | 이미 사용 중인 이메일입니다. | 2.1 |
-| 409 | DUPLICATE_PROJECT_MEMBER | 이미 프로젝트에 등록된 사용자입니다. | 5.1 |
-| 500 | INTERNAL_SERVER_ERROR | 서버 내부 오류가 발생했습니다. | 처리되지 않은 예외 (잘못된 JSON, 잘못된 enum·path 값 포함) |
+모든 오류는 `{ "success": false, "code": "...", "message": "...", "data": null }` 형식입니다.
 
-### 9.2 3차에 추가할 오류 코드 (설계안)
-
-| 상태 코드 | code | 상황 |
-|-----------|------|------|
-| 400 | CANNOT_REMOVE_OWNER | OWNER 자신을 팀원에서 제거 |
-| 400 | INVALID_INCIDENT_ASSIGNEE | 장애 담당자가 팀원이 아님 |
-| 401 | UNAUTHORIZED | 토큰 없음·만료·위조 (본문 없는 403을 대체, 기존 코드 사용 — M2 PR `feature/m2-backend-container`) |
-| 401 | INVALID_REFRESH_TOKEN | Refresh Token 만료·폐기 |
-| 401 | INVALID_WEBHOOK_SIGNATURE | GitHub Webhook 서명 불일치 |
-| 404 | PROJECT_NOT_FOUND | 프로젝트 없음 (현재 `NOT_FOUND`를 세분화) |
-| 404 | INTEGRATION_NOT_FOUND | GitHub·GitLab 연결 정보 없음 |
-| 404 | INCIDENT_NOT_FOUND | 장애 없음 |
-| 404 | ENVIRONMENT_NOT_FOUND | `devflow.environments`에 없는 `env` 값 (E1~E6) |
-| 409 | DUPLICATE_INTEGRATION | 이미 연결된 저장소·프로젝트 |
-| 409 | DUPLICATE_TASK_LINK | 이미 업무로 변환된 이슈 |
-| 409 | INVALID_INCIDENT_STATUS | 현재 상태에서 할 수 없는 변경 |
-| 502 | EXTERNAL_API_ERROR | GitHub·GitLab·Kubernetes·Prometheus 호출 실패 |
-| 504 | EXTERNAL_API_TIMEOUT | 외부 호출 시간 초과 |
+| 상태 | code | 메시지 |
+|---|---|---|
+| 400 | INVALID_REQUEST | 잘못된 요청입니다. (필드별 검증 메시지, 잘못된 JSON·enum·path 값 포함) |
+| 400 | INVALID_TASK_ASSIGNEE | 프로젝트에 참여하지 않은 사용자는 담당자로 지정할 수 없습니다. |
+| 400 | INVALID_INCIDENT_ASSIGNEE | 프로젝트에 참여하지 않은 사용자는 장애 담당자로 지정할 수 없습니다. |
+| 400 | INVALID_REPOSITORY_URL | 저장소 주소는 https://github.com/{owner}/{repo} 형식이어야 합니다. |
+| 400 | REPOSITORY_NOT_ACCESSIBLE | 저장소가 없거나 접근할 수 없습니다. |
+| 400 | INVALID_OAUTH_CODE | 로그인 시간이 지났어요. 다시 로그인해 주세요. |
+| 400 | INVALID_CLOUD_TARGET | 연결할 수 없는 주소입니다. (메타데이터·루프백 등 SSRF 차단) |
+| 400 | ATTACHMENT_LIMIT_EXCEEDED | 첨부파일 개수 제한을 넘었습니다. |
+| 401 | UNAUTHORIZED | 로그인이 필요하거나 만료되었습니다. 다시 로그인해 주세요. |
+| 401 | INVALID_CREDENTIALS | 이메일 또는 비밀번호가 올바르지 않습니다. |
+| 401 | INVALID_WEBHOOK_TOKEN | Webhook 인증 토큰이 없거나 올바르지 않습니다. |
+| 403 | FORBIDDEN | 접근 권한이 없습니다. |
+| 404 | NOT_FOUND | 요청한 리소스를 찾을 수 없습니다. |
+| 404 | PROJECT_NOT_FOUND | 프로젝트를 찾을 수 없습니다. |
+| 404 | USER_NOT_FOUND | 해당 사용자를 찾을 수 없습니다. |
+| 404 | PROJECT_MEMBER_NOT_FOUND | 프로젝트 멤버를 찾을 수 없습니다. |
+| 404 | TASK_NOT_FOUND | 업무를 찾을 수 없습니다. |
+| 404 | INCIDENT_NOT_FOUND | 장애를 찾을 수 없습니다. |
+| 404 | ENVIRONMENT_NOT_FOUND | 설정되지 않은 환경입니다. |
+| 404 | CLOUD_NOT_CONNECTED | 클라우드 환경이 연결되지 않았습니다. 프로젝트 설정에서 연결해 주세요. |
+| 404 | ATTACHMENT_NOT_FOUND | 첨부파일을 찾을 수 없습니다. (만료·위조된 다운로드 주소 포함) |
+| 405 | METHOD_NOT_ALLOWED | 지원하지 않는 요청 방식입니다. |
+| 409 | DUPLICATE_EMAIL | 이미 사용 중인 이메일입니다. |
+| 409 | DUPLICATE_PROJECT_MEMBER | 이미 프로젝트에 등록된 사용자입니다. |
+| 409 | INVALID_INCIDENT_STATUS | 이미 해결된 장애는 변경할 수 없습니다. |
+| 409 | DUPLICATE_ENVIRONMENT | 같은 이름의 환경이 이미 있습니다. |
+| 413 | ATTACHMENT_TOO_LARGE | 파일이 너무 큽니다. |
+| 500 | INTERNAL_SERVER_ERROR | 서버 내부 오류가 발생했습니다. |
+| 502 | EXTERNAL_API_ERROR | 외부 시스템에서 정보를 가져오지 못했습니다. (GitHub·Prometheus·AWS 호출 실패) |
+| 502 | ATTACHMENT_STORAGE_ERROR | 파일 저장소에 문제가 있어 처리하지 못했습니다. |
+| 504 | EXTERNAL_API_TIMEOUT | 외부 시스템 응답이 늦어 정보를 가져오지 못했습니다. |
 
 ---
 
 ## 10. 후속 논의 항목
+
+> 2026-11-12 기준: 10.1의 1~4, 6~8은 모두 반영했습니다(M2 PR #15, BE-A PR #19, T6 PR #33). 5번(OWNER 판정 기준 통일)은 역할 변경 API를 만들지 않아 현행 유지. 10.2는 [Backend API 구현 목록](Backend-API-구현-목록) 7장에서 확정했고, 10.3의 CI/CD 도구는 GitHub Actions로 결정했습니다. AWS RDS의 DB 이름은 Terraform 기본값 `deflow_db`를 그대로 씁니다.
 
 ### 10.1 현재 코드의 개선 필요 사항 (Backend, 김석현)
 
@@ -1005,6 +1023,8 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 
 ## 11. 환경 변수
 
+> 최종 환경변수(Secret·ConfigMap 구분, AWS 값)는 [Backend 배포 설정](Backend-배포-설정)을 기준으로 합니다. 아래 표는 2차 기준 기록입니다.
+
 | 변수 | 기본값 (local 프로필) | 설명 |
 |------|----------------------|------|
 | SPRING_PROFILES_ACTIVE | `local` | `local` / `dev` / `prod` |
@@ -1041,5 +1061,6 @@ Prometheus Alertmanager 알림을 DevFlow 장애로 기록하고, 확인(ACK)과
 
 | 날짜 | 내용 | 작성 |
 |------|------|------|
+| 2026-11-12 | **최종 갱신**: 0장을 실제 50개 엔드포인트·권한 목록으로 교체, 미구현 API와 이유 정리(0.5), 2~8장 상태 표시를 최종 결과로, 9.1 오류 코드를 최종 `ErrorCode` 31개로 교체, 10·11장 안내 | 김석현 |
 | 2026-10-14 | 3차 API 형식을 [Backend API 구현 목록](Backend-API-구현-목록)으로 일원화 (6.2, 8장 안내 추가) | 김석현 |
 | 2026-10-12 | 3차 최초 작성: 구현 API를 `develop`(`858bdad`) 코드 기준으로 정리, 3차 API 설계안 반영(2차 Issue #147, 3차 화면설계서) | 김석현 |

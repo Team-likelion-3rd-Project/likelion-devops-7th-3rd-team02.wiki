@@ -2,9 +2,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 대상 | DevFlow Backend (Spring Boot 3.5, Java 21) — 온프렘 kubeadm `dev` (M3), 이후 AWS `prod` (M4·M5) |
-| 기준 코드 | `develop` 87b04f8, `backend/src/main/resources/application*.yml` |
-| 작성 | @alberione1110 (2026-10-19) · 배포 매니페스트·Secret 주입은 @cheesemango1 ([ON1 온프레미스 설계](ON1‐Onprem‐Design)) |
+| 대상 | DevFlow Backend (Spring Boot 3.5, Java 21) — 온프렘 kubeadm `dev`, AWS EKS `prod` (https://devflowlab.net) |
+| 기준 코드 | `develop` f9e5be2 (2026-11-12 최종), `backend/src/main/resources/application*.yml`, `helm/devflow`, `gitops/values/aws-dev.yaml` |
+| 작성 | @alberione1110 (2026-10-19 작성, 2026-11-12 최종 갱신) · 온프렘 매니페스트는 @cheesemango1 ([ON1 온프레미스 설계](ON1‐Onprem‐Design)), AWS Helm·GitOps는 @KimMinHo-02 |
 | 관련 | [Backend API 구현 목록](Backend-API-구현-목록) 14장(프로젝트별 클라우드 연결) · [배포 가이드](배포-가이드) |
 
 > ⚠️ 이 문서에는 **변수 이름과 형식만** 적습니다. 실제 값(비밀번호, 토큰, 키)은 Kubernetes Secret과 GitHub Secrets에만 넣고 Wiki·이슈·채팅·커밋에 남기지 않습니다. 값이 노출되면 커밋을 되돌리는 대신 **즉시 폐기하고 다시 발급**합니다.
@@ -31,14 +31,14 @@
 | `REDIS_HOST` | ConfigMap | `localhost` | `CACHE_TYPE=redis`일 때. 예: `<redis-svc>.<namespace>.svc.cluster.local` |
 | `REDIS_PORT` | ConfigMap | `6379` | |
 | `REDIS_PASSWORD` | **Secret** | (없음) | Redis 인증을 켰으면 필수 |
-| `GITHUB_TOKEN` | **Secret** | (없음) | 저장소 연결(G1)·파이프라인(C1) 조회. 없으면 공개 저장소만, 시간당 60회 제한. Fine-grained PAT: Actions·Metadata **읽기만** |
+| `GITHUB_TOKEN` | **Secret** | (없음) | 저장소 연결(G1)·파이프라인(C1) 조회. **AWS에서는 사실상 필수**: 없으면 NAT 게이트웨이 IP 하나로 시간당 60회 제한에 걸려 CI/CD 화면이 `502 EXTERNAL_API_ERROR`(GitHub 403)로 실패함(2026-11-06 확인). 공개 저장소면 Fine-grained PAT "Public repositories (read-only)"로 충분, 비공개면 Actions·Metadata **읽기만** |
 | `GITHUB_WORKFLOW` | ConfigMap | (없음 = 전체) | 특정 워크플로만 볼 때 파일 이름 (예: `ci.yml`) |
-| `DEVFLOW_CLOUD_ALLOW_PRIVATE_NETWORK` | ConfigMap | `true` | 프로젝트가 사설망 Prometheus 주소(클러스터 내부 주소 포함)를 등록할 수 있는지. 온프렘 시연은 `true`, 외부 사용자에게 공개하는 운영 배포는 `false` 검토 |
-| `DEVFLOW_AWS_PRINCIPAL_ARN` | ConfigMap | (없음) | AWS(M5)에서 Backend가 쓰는 IAM 역할 ARN. 사용자 역할 신뢰 정책 안내에 표시. 온프렘은 비워 둠 |
-| `ATTACHMENT_STORAGE` | ConfigMap | `local` | 첨부파일 저장소. AWS는 `s3`, compose·온프렘은 `local` |
+| `DEVFLOW_CLOUD_ALLOW_PRIVATE_NETWORK` | ConfigMap | `true` | 프로젝트가 사설망 Prometheus 주소(클러스터 내부 주소 포함)를 등록할 수 있는지. **온프렘·AWS 모두 `true`**: EKS 내부 Prometheus와 온프렘 연결용 Tailscale Egress Service가 모두 ClusterIP(사설 주소)라 `false`면 환경 등록이 막힘(#76, #87). 메타데이터(169.254.169.254)·루프백·링크 로컬은 이 값과 상관없이 항상 차단 |
+| `DEVFLOW_AWS_PRINCIPAL_ARN` | ConfigMap | (없음) | AWS에서 Backend가 쓰는 IAM(IRSA) 역할 ARN. 설정 > 클라우드 연결의 "신뢰 정책에 넣을 값"에 표시. **Helm은 `backend.serviceAccount.roleArn` 하나로 ServiceAccount annotation과 이 값을 함께 넣음**(`irsa.roleArn` 아님). 온프렘은 비워 둠 |
+| `ATTACHMENT_STORAGE` | ConfigMap | `memory` | 첨부파일 저장소 `memory` / `local` / `s3`. 기본값 `memory`는 테스트용(Pod 재시작 시 사라지고 Pod 간 공유 안 됨). **AWS는 `s3`**, 온프렘은 `local` + PVC. 레플리카 2개 이상에서 `memory`·PVC 없는 `local`을 쓰면 다른 Pod에서 다운로드 실패 |
 | `ATTACHMENT_S3_BUCKET` / `ATTACHMENT_S3_REGION` | ConfigMap | (없음) | `s3`일 때 필수. #59 `attachment-storage` 모듈 출력값. Backend IRSA에 버킷 `/*` 대상 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject` |
-| `ATTACHMENT_LOCAL_DIR` | ConfigMap | `/tmp/devflow-attachments` | `local`일 때 저장 경로. 온프렘에서 재시작 후에도 남기려면 PVC를 마운트하고 그 경로로 (읽기 전용 루트 파일시스템이면 필수) |
-| `ATTACHMENT_MAX_FILE_SIZE` | ConfigMap | `10MB` | 업로드 크기 제한. 앞단 프록시(Nginx `client_max_body_size` 등)도 이보다 크게 |
+| `ATTACHMENT_LOCAL_DIR` | ConfigMap | (없음) | `local`일 때 저장 경로. 온프렘에서 재시작 후에도 남기려면 PVC를 마운트하고 그 경로로 (읽기 전용 루트 파일시스템이면 필수) |
+| `ATTACHMENT_MAX_FILE_SIZE` (또는 `ATTACHMENT_MAX_FILE_SIZE_MB`) | ConfigMap | `10MB` | 업로드 크기 제한. 앞단 프록시(Nginx `client_max_body_size` 등)도 이보다 크게. 업무당 개수는 `ATTACHMENT_MAX_PER_TASK`(기본 20) |
 | `DEPLOY_WEBHOOK_TOKEN` | **Secret** | (없음 = 거절) | 서버 공용 배포 기록 토큰(운영자용). **보통은 화면에서 발급한 프로젝트 토큰을 CI에 넣으므로 비워도 됨** |
 | `ALERTMANAGER_WEBHOOK_TOKEN` | **Secret** | (없음 = 거절) | 서버 공용 Alertmanager 토큰(운영자용). 위와 같음 |
 
@@ -48,15 +48,17 @@
 | `SERVER_PORT` | `8080` | 바꾸면 Service·Probe 포트도 함께 변경 |
 | `JWT_EXPIRATION` | `3600000` | 로그인 유지 시간(ms, 1시간) |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Frontend와 Backend를 **같은 도메인의 `/api`로** 서비스하면 필요 없음. 다른 도메인에서 직접 호출할 때만 쉼표로 나열 |
-| `FRONTEND_BASE_URL` | `http://localhost:3000` | 소셜 로그인 후 돌아갈 주소. **서비스 도메인이 정해지면 그 주소로** (예: `https://<도메인>`) |
+| `FRONTEND_BASE_URL` | `http://localhost:3000` | 소셜 로그인 후 돌아갈 주소. AWS는 `https://devflowlab.net` |
 | `INCIDENT_AUTO_RESOLVE_AFTER` | `30m` | 확인된 장애가 알림 해제 후 이 시간 동안 다시 울리지 않으면 자동 해결 |
 | `JAVA_TOOL_OPTIONS` | — | `-XX:MaxRAMPercentage=60.0` 권장 (메모리 limit의 60%를 힙으로) |
 
-### 1.4 소셜 로그인 (M4, 도메인 확정 후)
+### 1.4 소셜 로그인
 | 변수 | 넣는 곳 | 설명 |
 |---|---|---|
 | `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` | ConfigMap / **Secret** | GitHub OAuth App. 콜백: `{FRONTEND_BASE_URL}/login/oauth2/code/github` |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | ConfigMap / **Secret** | Google OAuth 클라이언트. 콜백: `{FRONTEND_BASE_URL}/login/oauth2/code/google` |
+
+AWS에 등록한 콜백 주소는 `https://devflowlab.net/login/oauth2/code/github`, `https://devflowlab.net/login/oauth2/code/google`입니다. 도메인이 바뀌면 GitHub OAuth App과 Google 클라이언트의 콜백 주소도 함께 바꿔야 합니다(`redirect_uri` 오류). Google은 `localhost` 외에는 https 주소만 허용하므로 온프렘(http)에서는 Google 로그인을 확인할 수 없습니다.
 
 비어 있는 제공자는 꺼진 상태로 뜨고, 버튼을 누르면 `/oauth/callback?error=oauth_failed`로 돌아옵니다(정상 동작).
 
@@ -90,7 +92,21 @@ kubectl -n devflow create secret generic backend-secret \
   --from-literal=REDIS_PASSWORD="$REDIS_PASSWORD" \
   --from-literal=GITHUB_TOKEN="$GITHUB_TOKEN"
 ```
-> 2차 `k8s/backend/configmap.yaml`의 `DB_URL`은 DB 이름이 `deflow_db`(오타)이고 RDS 주소 자리표시자입니다. 3차 매니페스트에서는 위 형식으로 새로 작성합니다.
+> 2차 `k8s/backend/configmap.yaml`의 `DB_URL`은 DB 이름이 `deflow_db`(오타)였습니다. **AWS RDS는 Terraform 기본값(`terraform/environments/dev/variables.tf`)이 `deflow_db`라 AWS에서는 그대로 `deflow_db`를 씁니다.** 이름을 바꾸려면 Terraform과 `gitops/values/aws-dev.yaml`을 함께 바꿔야 합니다.
+
+### 1.7 AWS(EKS) 값 정리 — Helm `gitops/values/aws-dev.yaml`
+| 구분 | 값 | 비고 |
+|---|---|---|
+| 프로필 | `SPRING_PROFILES_ACTIVE=prod` | DB 풀 최대 20 (레플리카 2~4 × 20 ≤ RDS 연결 수 확인) |
+| DB | `jdbc:postgresql://<RDS_HOST>:5432/deflow_db` | `<RDS_HOST>`는 Argo CD 배포 시 GitOps 저장소에서 주입 |
+| 도메인 | `FRONTEND_BASE_URL`, `CORS_ALLOWED_ORIGINS` = `https://devflowlab.net` | CloudFront → `/api`는 ALB → EKS |
+| 캐시 | `CACHE_TYPE=memory` | AWS에는 Redis 없음 |
+| 클라우드 연결 | `DEVFLOW_CLOUD_ALLOW_PRIVATE_NETWORK=true`, `backend.serviceAccount.roleArn` | roleArn → IRSA annotation + `DEVFLOW_AWS_PRINCIPAL_ARN` |
+| 첨부 | `ATTACHMENT_STORAGE=s3`, `ATTACHMENT_S3_BUCKET`, `ATTACHMENT_S3_REGION=ap-northeast-1` | IRSA 역할에 버킷 한정 Get/Put/Delete |
+| 소셜 로그인 | `GITHUB_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_ID` | Client ID는 비밀값 아님, Secret은 `backend-secret` |
+| Secret (`backend-secret`) | `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `DEVFLOW_ENCRYPTION_KEY`, `GITHUB_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_TOKEN` | 값은 담당자가 `kubectl`로 직접 입력. ConfigMap·Secret을 바꾼 뒤 `kubectl -n devflow rollout restart deployment backend` |
+
+배포 후에는 `node scripts/aws-api-check.mjs`(기본 대상 `https://devflowlab.net`)로 로그인·업무·첨부(S3)·권한·클라우드 연결·토큰·배포 기록·장애 처리를 한 번에 확인합니다. 실행할 때마다 테스트 계정(`apicheck-*@devflow.test`)과 테스트 프로젝트가 새로 생기며, 업무·첨부는 마지막에 지웁니다. 2026-11-05 결과: 48개 중 46개 통과, 실패 2건(첨부 S3 미적용, 주체 ARN 비어 있음)은 GitOps 값 수정 후 해결.
 
 ---
 
@@ -252,3 +268,4 @@ DevFlow 운영 화면은 사용자가 등록한 Prometheus에 아래 지표를 �
 | 2026-10-19 | 최초 작성 (M3 온프렘 배포 지원, #37 분담) |
 | 2026-10-19 | 온프렘 구성 반영: DB 최소 권한(A안)·복원 시 테이블 소유자 주의, 프로필 차이, 폐지 변수, 7장 필요 지표 |
 | 2026-10-27 | 첨부파일 저장소 변수(`ATTACHMENT_*`) 추가 |
+| 2026-11-12 | 최종 갱신: AWS 값 정리(1.7), `GITHUB_TOKEN` AWS 필수, `ALLOW_PRIVATE_NETWORK` AWS도 `true`, `serviceAccount.roleArn` → `DEVFLOW_AWS_PRINCIPAL_ARN`, 첨부 기본값 `memory`, 소셜 로그인 콜백(devflowlab.net), RDS DB 이름, 배포 후 API 점검 스크립트 |
